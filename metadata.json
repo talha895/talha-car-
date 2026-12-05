@@ -1,0 +1,6 @@
+{
+  "name": "Apex Drive",
+  "description": "3D motorsport racing game with realistic lighting, sculpted sports cars, and smooth physics-driven controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

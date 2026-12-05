@@ -1,0 +1,1270 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.game.GameUiState
+import com.example.model.RaceMode
+import com.example.model.SteeringMode
+import com.example.model.TelemetryState
+import com.example.ui.theme.CarbonBorder
+import com.example.ui.theme.CarbonElevated
+import com.example.ui.theme.CarbonSurface
+import com.example.ui.theme.CarbonVoid
+import com.example.ui.theme.NitroEmerald
+import com.example.ui.theme.RacingCrimson
+import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.TelemetryCyan
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import kotlin.math.PI
+
+@Composable
+fun RacingHud(
+    uiState: GameUiState,
+    telemetry: TelemetryState,
+    miniMapPoints: List<Pair<Float, Float>>,
+    shortcutMapPoints: List<Pair<Float, Float>>,
+    onSteerLeftChanged: (Boolean) -> Unit,
+    onSteerRightChanged: (Boolean) -> Unit,
+    onAnalogSteerChanged: (Float) -> Unit,
+    onGasChanged: (Boolean) -> Unit,
+    onBrakeChanged: (Boolean) -> Unit,
+    onDriftChanged: (Boolean) -> Unit,
+    onNitroChanged: (Boolean) -> Unit,
+    onCycleCamera: () -> Unit,
+    onCycleSteeringMode: () -> Unit,
+    onToggleSound: () -> Unit,
+    onPauseToggle: () -> Unit,
+    onRepairRespawn: () -> Unit,
+    onRestart: () -> Unit,
+    onExitToGarage: () -> Unit,
+) {
+    BackHandler {
+        if (!telemetry.raceFinished) {
+            onPauseToggle()
+        } else {
+            onExitToGarage()
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        val isCompactPortrait = maxWidth < 520.dp
+
+        // Top HUD Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            // Left: Position & Lap Pill + Mini-map
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CarbonVoid.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, CarbonBorder.copy(alpha = 0.8f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (uiState.selectedRaceMode.hasAi) {
+                            Column {
+                                Text(
+                                    text = "POS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    color = TextSecondary,
+                                )
+                                Text(
+                                    text = "${formatPositionOrdinal(telemetry.position)}/${telemetry.totalRacers}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (telemetry.position == 1) SolarAmber else TextPrimary,
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = if (uiState.selectedRaceMode == RaceMode.FREE_DRIVE) "MODE" else "LAP",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = TextSecondary,
+                            )
+                            Text(
+                                text = if (uiState.selectedRaceMode == RaceMode.FREE_DRIVE) {
+                                    "FREE"
+                                } else {
+                                    "${telemetry.currentLap}/${telemetry.totalLaps}"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                            )
+                        }
+                    }
+                }
+
+                TrackMiniMap(
+                    trackPoints = miniMapPoints,
+                    shortcutPoints = shortcutMapPoints,
+                    playerX = telemetry.playerNormX,
+                    playerZ = telemetry.playerNormZ,
+                    playerHeadingRad = telemetry.playerHeadingRad,
+                    rivalDots = telemetry.rivalMapDots,
+                    modifier = Modifier.size(if (isCompactPortrait) 78.dp else 94.dp),
+                )
+            }
+
+            // Center: Live Lap Timer & Best Lap
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = CarbonVoid.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, CarbonBorder.copy(alpha = 0.8f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = formatLapTime(telemetry.currentLapTimeMs),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = if (isCompactPortrait) 17.sp else 20.sp,
+                        ),
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = "BEST ${formatLapTime(telemetry.bestLapTimeMs)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = SolarAmber,
+                    )
+                }
+            }
+
+            // Right: Quick Action Controls
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HudIconButton(
+                    icon = Icons.Default.Videocam,
+                    contentDescription = "Switch camera (${uiState.cameraMode.displayName})",
+                    tint = TelemetryCyan,
+                    onClick = onCycleCamera,
+                    tag = "hud_camera_button",
+                )
+                HudIconButton(
+                    icon = if (uiState.steeringMode == SteeringMode.TILT) Icons.Default.ScreenRotation else Icons.Default.SportsEsports,
+                    contentDescription = "Switch steering mode (${uiState.steeringMode.displayName})",
+                    tint = TextPrimary,
+                    onClick = onCycleSteeringMode,
+                    tag = "hud_steering_button",
+                )
+                if (!isCompactPortrait) {
+                    HudIconButton(
+                        icon = if (uiState.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = "Toggle audio",
+                        tint = if (uiState.soundEnabled) TextPrimary else TextSecondary,
+                        onClick = onToggleSound,
+                        tag = "hud_sound_button",
+                    )
+                }
+                HudIconButton(
+                    icon = Icons.Default.Pause,
+                    contentDescription = "Pause game",
+                    tint = RacingCrimson,
+                    onClick = onPauseToggle,
+                    tag = "hud_pause_button",
+                )
+            }
+        }
+
+        // Center Warnings & Race Countdown
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(bottom = 80.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AnimatedVisibility(
+                visible = telemetry.countdownValue >= 0 && !uiState.isPaused,
+                enter = scaleIn() + fadeIn(),
+                exit = fadeOut(),
+            ) {
+                val cdText = if (telemetry.countdownValue == 0) "GO!" else telemetry.countdownValue.toString()
+                val cdColor = if (telemetry.countdownValue == 0) NitroEmerald else SolarAmber
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = CarbonVoid.copy(alpha = 0.78f),
+                    border = BorderStroke(2.dp, cdColor),
+                ) {
+                    Text(
+                        text = cdText,
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp),
+                        color = cdColor,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = telemetry.isWrongWay && !uiState.isPaused,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = RacingCrimson.copy(alpha = 0.9f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "WRONG WAY",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = telemetry.isDrifting && !telemetry.isWrongWay && !uiState.isPaused,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SolarAmber.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, SolarAmber),
+                ) {
+                    Text(
+                        text = "DRIFT +NITRO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SolarAmber,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = telemetry.isAirborne && !telemetry.isExploded && !uiState.isPaused,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = TelemetryCyan.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, TelemetryCyan),
+                ) {
+                    Text(
+                        text = "AIRBORNE JUMP!",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TelemetryCyan,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            val alertText = telemetry.recentAlert
+            AnimatedVisibility(
+                visible = alertText != null && !telemetry.isExploded && !uiState.isPaused,
+                enter = scaleIn() + fadeIn(),
+                exit = fadeOut(),
+            ) {
+                val msg = alertText.orEmpty()
+                val alertColor = when {
+                    msg.contains("BOMB") || msg.contains("WALL") || msg.contains("EXPLODED") -> RacingCrimson
+                    msg.contains("SHORTCUT") || msg.contains("REPAIRED") -> TelemetryCyan
+                    else -> SolarAmber
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CarbonVoid.copy(alpha = 0.85f),
+                    border = BorderStroke(1.5.dp, alertColor),
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = alertColor,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = telemetry.isOnFire && !telemetry.isExploded && alertText == null && !uiState.isPaused,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = RacingCrimson.copy(alpha = 0.85f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = SolarAmber,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "ENGINE ON FIRE!",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Controls & Speedometer Cluster
+        if (!telemetry.raceFinished && !telemetry.isExploded && !uiState.isPaused) {
+            if (isCompactPortrait) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SpeedometerCluster(
+                        telemetry = telemetry,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        SteeringControlCluster(
+                            steeringMode = uiState.steeringMode,
+                            onSteerLeftChanged = onSteerLeftChanged,
+                            onSteerRightChanged = onSteerRightChanged,
+                            onAnalogSteerChanged = onAnalogSteerChanged,
+                            compact = true,
+                        )
+                        PedalControlCluster(
+                            nitroLevel = telemetry.nitroNormalized,
+                            onGasChanged = onGasChanged,
+                            onBrakeChanged = onBrakeChanged,
+                            onDriftChanged = onDriftChanged,
+                            onNitroChanged = onNitroChanged,
+                            compact = true,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    SteeringControlCluster(
+                        steeringMode = uiState.steeringMode,
+                        onSteerLeftChanged = onSteerLeftChanged,
+                        onSteerRightChanged = onSteerRightChanged,
+                        onAnalogSteerChanged = onAnalogSteerChanged,
+                        compact = false,
+                    )
+                    SpeedometerCluster(telemetry = telemetry)
+                    PedalControlCluster(
+                        nitroLevel = telemetry.nitroNormalized,
+                        onGasChanged = onGasChanged,
+                        onBrakeChanged = onBrakeChanged,
+                        onDriftChanged = onDriftChanged,
+                        onNitroChanged = onNitroChanged,
+                        compact = false,
+                    )
+                }
+            }
+        }
+
+        // Pause Overlay
+        if (uiState.isPaused && !telemetry.raceFinished) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(CarbonVoid.copy(alpha = 0.74f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .width(320.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = CarbonSurface,
+                    border = BorderStroke(1.dp, CarbonBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "RACE PAUSED",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Steering: ${uiState.steeringMode.displayName} • Cam: ${uiState.cameraMode.displayName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                        Button(
+                            onClick = onPauseToggle,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("resume_race_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = RacingCrimson),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("RESUME", style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
+                            onClick = onRestart,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("restart_race_button"),
+                            border = BorderStroke(1.dp, CarbonBorder),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = TextPrimary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("RESTART", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                        }
+                        OutlinedButton(
+                            onClick = onExitToGarage,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("exit_garage_button"),
+                            border = BorderStroke(1.dp, CarbonBorder),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Home, contentDescription = null, tint = TextSecondary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("GARAGE", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Car Exploded Overlay
+        if (telemetry.isExploded && !telemetry.raceFinished && !uiState.isPaused) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(CarbonVoid.copy(alpha = 0.78f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .width(330.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = CarbonSurface,
+                    border = BorderStroke(1.5.dp, RacingCrimson),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = RacingCrimson,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Text(
+                            text = "CAR EXPLODED!",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = RacingCrimson,
+                        )
+                        Text(
+                            text = "Damage reached 100%. Repair your car to get back into the race.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                        Button(
+                            onClick = onRepairRespawn,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("respawn_car_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = NitroEmerald),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Build, contentDescription = null, tint = CarbonVoid)
+                            Spacer(Modifier.width(6.dp))
+                            Text("REPAIR & RESPAWN", style = MaterialTheme.typography.labelLarge, color = CarbonVoid)
+                        }
+                        OutlinedButton(
+                            onClick = onRestart,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("exploded_restart_button"),
+                            border = BorderStroke(1.dp, CarbonBorder),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = TextPrimary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("RESTART RACE", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                        }
+                        OutlinedButton(
+                            onClick = onExitToGarage,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("exploded_garage_button"),
+                            border = BorderStroke(1.dp, CarbonBorder),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Home, contentDescription = null, tint = TextSecondary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("GARAGE", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Race Finish Podium Overlay
+        if (telemetry.raceFinished) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(CarbonVoid.copy(alpha = 0.80f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .width(340.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = CarbonSurface,
+                    border = BorderStroke(1.5.dp, if (telemetry.finishPosition == 1) SolarAmber else RacingCrimson),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = null,
+                            tint = if (telemetry.finishPosition == 1) SolarAmber else TelemetryCyan,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Text(
+                            text = if (uiState.selectedRaceMode.hasAi) {
+                                "${formatPositionOrdinal(telemetry.finishPosition)} PLACE!"
+                            } else {
+                                "SESSION COMPLETE"
+                            },
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = TextPrimary,
+                        )
+                        if (telemetry.isNewRecord) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = SolarAmber.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, SolarAmber),
+                            ) {
+                                Text(
+                                    text = "NEW TRACK RECORD!",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SolarAmber,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = CarbonElevated,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ResultRow("TOTAL TIME", formatLapTime(telemetry.totalRaceTimeMs))
+                                ResultRow("BEST LAP", formatLapTime(telemetry.bestLapTimeMs))
+                                ResultRow("LAST LAP", formatLapTime(telemetry.lastLapTimeMs))
+                            }
+                        }
+
+                        Button(
+                            onClick = onRestart,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("finish_race_again_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = RacingCrimson),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("RACE AGAIN", style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
+                            onClick = onExitToGarage,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("finish_garage_button"),
+                            border = BorderStroke(1.dp, CarbonBorder),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Default.Home, contentDescription = null, tint = TextPrimary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("BACK TO GARAGE", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        Text(text = value, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+    }
+}
+
+@Composable
+private fun HudIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        shape = CircleShape,
+        color = CarbonVoid.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, CarbonBorder.copy(alpha = 0.85f)),
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(42.dp)
+                .testTag(tag),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackMiniMap(
+    trackPoints: List<Pair<Float, Float>>,
+    shortcutPoints: List<Pair<Float, Float>>,
+    playerX: Float,
+    playerZ: Float,
+    playerHeadingRad: Float,
+    rivalDots: List<Pair<Float, Float>>,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = CarbonVoid.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, CarbonBorder.copy(alpha = 0.8f)),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+        ) {
+            if (trackPoints.size < 3) return@Canvas
+            val w = size.width
+            val h = size.height
+
+            val path = Path()
+            trackPoints.forEachIndexed { idx, (nx, nz) ->
+                val px = nx * w
+                val py = nz * h
+                if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+
+            drawPath(
+                path = path,
+                color = Color(0xFF475569),
+                style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = path,
+                color = Color(0xFFCBD5E1),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+            )
+
+            // Express Shortcut route shown in cyan
+            if (shortcutPoints.size >= 2) {
+                val scPath = Path()
+                shortcutPoints.forEachIndexed { idx, (nx, nz) ->
+                    val px = nx * w
+                    val py = nz * h
+                    if (idx == 0) scPath.moveTo(px, py) else scPath.lineTo(px, py)
+                }
+                drawPath(
+                    path = scPath,
+                    color = TelemetryCyan.copy(alpha = 0.9f),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+
+            // Rivals
+            rivalDots.forEach { (rx, rz) ->
+                drawCircle(
+                    color = SolarAmber,
+                    radius = 3.5.dp.toPx(),
+                    center = Offset(rx * w, rz * h),
+                )
+            }
+
+            // Player directional chevron
+            val px = playerX * w
+            val pz = playerZ * h
+            val deg = -(playerHeadingRad * 180f / PI.toFloat()) + 180f
+            rotate(degrees = deg, pivot = Offset(px, pz)) {
+                val arrow = Path().apply {
+                    moveTo(px, pz - 5.5.dp.toPx())
+                    lineTo(px + 4.dp.toPx(), pz + 4.dp.toPx())
+                    lineTo(px, pz + 2.dp.toPx())
+                    lineTo(px - 4.dp.toPx(), pz + 4.dp.toPx())
+                    close()
+                }
+                drawPath(path = arrow, color = RacingCrimson)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedometerCluster(
+    telemetry: TelemetryState,
+    modifier: Modifier = Modifier,
+) {
+    val healthColor = when {
+        telemetry.carHealth > 60 -> NitroEmerald
+        telemetry.carHealth > 40 -> SolarAmber
+        else -> RacingCrimson
+    }
+    val borderColor = if (telemetry.isOnFire) RacingCrimson else CarbonBorder.copy(alpha = 0.9f)
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = CarbonVoid.copy(alpha = 0.74f),
+        border = BorderStroke(if (telemetry.isOnFire) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = telemetry.speedKmh.toString().padStart(3, '0'),
+                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 30.sp),
+                    color = if (telemetry.isNitroActive) TelemetryCyan else TextPrimary,
+                )
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        text = "KM/H",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = TextSecondary,
+                    )
+                    Text(
+                        text = "G${telemetry.gear}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SolarAmber,
+                    )
+                }
+            }
+
+            // Segmented RPM Bar
+            Row(
+                modifier = Modifier.width(136.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                val segments = 12
+                val litCount = (telemetry.rpmNormalized * segments).toInt().coerceIn(0, segments)
+                for (i in 0 until segments) {
+                    val segColor = when {
+                        i >= litCount -> CarbonElevated
+                        i >= 9 -> RacingCrimson
+                        i >= 6 -> SolarAmber
+                        else -> NitroEmerald
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(segColor),
+                    )
+                }
+            }
+
+            // Nitro Fuel Bar
+            Box(
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(CarbonElevated),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(telemetry.nitroNormalized.coerceIn(0f, 1f))
+                        .height(5.dp)
+                        .background(
+                            Brush.horizontalGradient(listOf(TelemetryCyan, Color(0xFF38BDF8))),
+                        ),
+                )
+            }
+
+            // Car Health / Damage Bar
+            Row(
+                modifier = Modifier
+                    .width(136.dp)
+                    .testTag("car_health_indicator"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = if (telemetry.isOnFire) "FIRE" else "HP",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    color = healthColor,
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(CarbonElevated),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((telemetry.carHealth / 100f).coerceIn(0f, 1f))
+                            .height(5.dp)
+                            .background(healthColor),
+                    )
+                }
+                Text(
+                    text = "${telemetry.carHealth}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = healthColor,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SteeringControlCluster(
+    steeringMode: SteeringMode,
+    onSteerLeftChanged: (Boolean) -> Unit,
+    onSteerRightChanged: (Boolean) -> Unit,
+    onAnalogSteerChanged: (Float) -> Unit,
+    compact: Boolean,
+) {
+    when (steeringMode) {
+        SteeringMode.BUTTONS -> {
+            val btnSize = if (compact) 68.dp else 80.dp
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HoldControlPad(
+                    label = null,
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Steer Left",
+                    accentColor = TextPrimary,
+                    onPressChanged = onSteerLeftChanged,
+                    modifier = Modifier
+                        .size(btnSize)
+                        .testTag("steer_left_button"),
+                )
+                HoldControlPad(
+                    label = null,
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Steer Right",
+                    accentColor = TextPrimary,
+                    onPressChanged = onSteerRightChanged,
+                    modifier = Modifier
+                        .size(btnSize)
+                        .testTag("steer_right_button"),
+                )
+            }
+        }
+        SteeringMode.WHEEL -> {
+            VirtualSteeringWheel(
+                onSteerChanged = onAnalogSteerChanged,
+                sizeDp = if (compact) 128 else 148,
+            )
+        }
+        SteeringMode.TILT -> {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = CarbonVoid.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, CarbonBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ScreenRotation,
+                        contentDescription = null,
+                        tint = TelemetryCyan,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "TILT TO STEER",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextPrimary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VirtualSteeringWheel(
+    onSteerChanged: (Float) -> Unit,
+    sizeDp: Int,
+) {
+    var steerValue by remember { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .testTag("virtual_steering_wheel")
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val halfW = (size.width * 0.45f).coerceAtLeast(1f)
+                    val centerX = size.width * 0.5f
+                    steerValue = ((down.position.x - centerX) / halfW).coerceIn(-1f, 1f)
+                    onSteerChanged(steerValue)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val active = event.changes.firstOrNull { it.pressed } ?: break
+                            steerValue = ((active.position.x - centerX) / halfW).coerceIn(-1f, 1f)
+                            onSteerChanged(steerValue)
+                        }
+                    } finally {
+                        steerValue = 0f
+                        onSteerChanged(0f)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = size.minDimension * 0.44f
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+            rotate(degrees = steerValue * 78f, pivot = center) {
+                // Outer rim
+                drawCircle(
+                    color = Color(0xCC1E293B),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = 14.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color(0xFF475569),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+                // Red 12-o'clock motorsport marker
+                drawArc(
+                    color = RacingCrimson,
+                    startAngle = -102f,
+                    sweepAngle = 24f,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(width = 14.dp.toPx()),
+                )
+                // Spokes
+                drawLine(
+                    color = Color(0xFF94A3B8),
+                    start = Offset(center.x - radius + 8.dp.toPx(), center.y),
+                    end = Offset(center.x + radius - 8.dp.toPx(), center.y),
+                    strokeWidth = 7.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = Color(0xFF94A3B8),
+                    start = center,
+                    end = Offset(center.x, center.y + radius - 8.dp.toPx()),
+                    strokeWidth = 7.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                // Center hub
+                drawCircle(
+                    color = CarbonVoid,
+                    radius = 16.dp.toPx(),
+                    center = center,
+                )
+                drawCircle(
+                    color = RacingCrimson,
+                    radius = 6.dp.toPx(),
+                    center = center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PedalControlCluster(
+    nitroLevel: Float,
+    onGasChanged: (Boolean) -> Unit,
+    onBrakeChanged: (Boolean) -> Unit,
+    onDriftChanged: (Boolean) -> Unit,
+    onNitroChanged: (Boolean) -> Unit,
+    compact: Boolean,
+) {
+    val pedalW = if (compact) 62.dp else 74.dp
+    val gasH = if (compact) 104.dp else 124.dp
+    val auxSize = if (compact) 54.dp else 62.dp
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HoldControlPad(
+                label = "NITRO",
+                icon = Icons.Default.Bolt,
+                contentDescription = "Activate Nitro Boost",
+                accentColor = if (nitroLevel > 0.08f) TelemetryCyan else TextSecondary,
+                onPressChanged = onNitroChanged,
+                modifier = Modifier
+                    .size(auxSize)
+                    .testTag("nitro_button"),
+            )
+            HoldControlPad(
+                label = "DRIFT",
+                icon = null,
+                contentDescription = "Handbrake Drift",
+                accentColor = SolarAmber,
+                onPressChanged = onDriftChanged,
+                modifier = Modifier
+                    .size(auxSize)
+                    .testTag("drift_button"),
+            )
+        }
+
+        HoldControlPad(
+            label = "BRAKE",
+            icon = null,
+            contentDescription = "Brake and Reverse",
+            accentColor = RacingCrimson,
+            onPressChanged = onBrakeChanged,
+            modifier = Modifier
+                .width(pedalW)
+                .height(gasH * 0.78f)
+                .testTag("brake_pedal"),
+        )
+
+        HoldControlPad(
+            label = "GAS",
+            icon = null,
+            contentDescription = "Accelerate",
+            accentColor = NitroEmerald,
+            onPressChanged = onGasChanged,
+            modifier = Modifier
+                .width(pedalW)
+                .height(gasH)
+                .testTag("gas_pedal"),
+        )
+    }
+}
+
+@Composable
+private fun HoldControlPad(
+    label: String?,
+    icon: ImageVector?,
+    contentDescription: String,
+    accentColor: Color,
+    onPressChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pressed by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    onPressChanged(true)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    } finally {
+                        pressed = false
+                        onPressChanged(false)
+                    }
+                }
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = if (pressed) accentColor.copy(alpha = 0.34f) else CarbonVoid.copy(alpha = 0.72f),
+        border = BorderStroke(
+            width = if (pressed) 2.dp else 1.2.dp,
+            color = if (pressed) accentColor else accentColor.copy(alpha = 0.55f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = if (pressed) Color.White else accentColor,
+                    modifier = Modifier.size(if (label == null) 36.dp else 22.dp),
+                )
+            }
+            if (label != null) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                    ),
+                    color = if (pressed) Color.White else accentColor,
+                )
+            }
+        }
+    }
+}
