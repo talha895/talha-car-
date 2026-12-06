@@ -13,6 +13,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -397,7 +399,7 @@ class CarPhysicsEngine(
 
         if (wallHitCooldown > 0f) wallHitCooldown = (wallHitCooldown - dt).coerceAtLeast(0f)
         if (carHitCooldown > 0f) carHitCooldown = (carHitCooldown - dt).coerceAtLeast(0f)
-        if (shakeIntensity > 0f) shakeIntensity = (shakeIntensity - dt * 2.8f).coerceAtLeast(0f)
+        if (shakeIntensity > 0f) shakeIntensity = (shakeIntensity - dt * 4.2f).coerceAtLeast(0f)
         if (alertTimer > 0f) {
             alertTimer -= dt
             if (alertTimer <= 0f) recentAlert = null
@@ -525,13 +527,14 @@ class CarPhysicsEngine(
         forwardTrackSigned = forwardSpeed
 
         val targetSteer = inputs.steer.coerceIn(-1f, 1f)
-        val steerResponse = if (abs(targetSteer) > abs(steerSmoothed)) 9.5f else 12.0f
-        steerSmoothed += (targetSteer - steerSmoothed) * (steerResponse * dt).coerceIn(0f, 1f)
+        val steerRate = if (abs(targetSteer) > abs(steerSmoothed)) 5.8f else 8.8f
+        val steerAlpha = (1f - exp(-steerRate * dt)).coerceIn(0f, 1f)
+        steerSmoothed += (targetSteer - steerSmoothed) * steerAlpha
 
         val speedAbs = abs(forwardSpeed)
         val maxSpeedMs = playerSpec.topSpeedKmh / 3.6f
         val speedRatio = (speedAbs / maxSpeedMs).coerceIn(0f, 1.2f)
-        val steerAuthority = (1.0f - speedRatio * 0.42f).coerceIn(0.45f, 1.0f)
+        val steerAuthority = (1.0f - speedRatio * 0.44f).coerceIn(0.42f, 1.0f)
 
         val wantsNitro = inputs.nitro && nitroFuel > 0.04f && inputs.throttle > 0.1f && !isExploded
         isNitroActive = wantsNitro
@@ -603,11 +606,11 @@ class CarPhysicsEngine(
         val isSlide = !isAirborne && inputs.drift && speedAbs > 11f && abs(steerSmoothed) > 0.15f
         val lateralGrip = when {
             isAirborne -> 0.8f
-            isSlide -> (3.2f + playerSpec.driftControl * 1.4f) * wetGripFactor
-            else -> (9.5f + playerSpec.handling * 3.5f) * wetGripFactor
+            isSlide -> (3.5f + playerSpec.driftControl * 1.5f) * wetGripFactor
+            else -> (11.5f + playerSpec.handling * 3.8f) * wetGripFactor
         }
-        val dampedLateral = lateralSpeed * (1f - (lateralGrip * dt).coerceIn(0f, 0.95f))
-        isDrifting = isSlide || (!isAirborne && abs(lateralSpeed) > 3.8f && speedAbs > 13f)
+        val dampedLateral = lateralSpeed * exp(-(lateralGrip * dt).coerceIn(0f, 4f))
+        isDrifting = isSlide || (!isAirborne && abs(lateralSpeed) > 4.2f && speedAbs > 14f)
 
         velX = nFwdX * newForwardSpeed + nRightX * dampedLateral
         velZ = nFwdZ * newForwardSpeed + nRightZ * dampedLateral
@@ -640,7 +643,7 @@ class CarPhysicsEngine(
 
         when {
             onShortcutNow -> {
-                activeSample = scProj.sample
+                activeSample = track.interpolateAlongProjection(posX, posZ, scProj, track.shortcutSamples, closed = false)
                 groundY = activeSample.position.y
                 val maxScLat = track.shortcutBarrierOffset - playerSpec.width * 0.52f
                 if (abs(scProj.lateralOffset) > maxScLat) {
@@ -652,7 +655,7 @@ class CarPhysicsEngine(
                 }
             }
             onConnectorNow -> {
-                activeSample = connProj.sample
+                activeSample = track.interpolateAlongProjection(posX, posZ, connProj, track.connectorSamples, closed = false)
                 groundY = activeSample.position.y
                 val maxConnLat = track.connectorBarrierOffset - playerSpec.width * 0.52f
                 if (abs(connProj.lateralOffset) > maxConnLat) {
@@ -664,7 +667,7 @@ class CarPhysicsEngine(
                 }
             }
             else -> {
-                activeSample = mainProj.sample
+                activeSample = track.interpolateAlongProjection(posX, posZ, mainProj, track.samples, closed = true)
                 groundY = activeSample.position.y
                 val maxMainLat = track.barrierOffsetAt(activeSample) - playerSpec.width * 0.52f
                 if (abs(mainProj.lateralOffset) > maxMainLat) {
@@ -717,20 +720,20 @@ class CarPhysicsEngine(
             }
         }
 
-        // Vertical Jump & Gravity Physics
-        if (posY > groundY + 0.03f || velY > 0.08f) {
+        // Vertical Jump & Smooth Road Slope Grounding (zero micro-bouncing on hills & bridges)
+        if (velY > 0.15f || posY > groundY + 0.28f) {
             velY -= 19.5f * dt
             posY += velY * dt
             if (posY <= groundY) {
-                if (velY < -8.0f) {
-                    shakeIntensity = max(shakeIntensity, 0.45f)
+                if (velY < -9.5f) {
+                    shakeIntensity = max(shakeIntensity, 0.22f)
                     pendingSparks.add(Vec3(posX, groundY + 0.15f, posZ))
                 }
                 posY = groundY
                 velY = 0f
             }
         } else {
-            posY += (groundY - posY) * (20f * dt).coerceIn(0f, 1f)
+            posY += (groundY - posY) * (1f - exp(-28f * dt))
             velY = 0f
         }
 
@@ -801,18 +804,21 @@ class CarPhysicsEngine(
             }
         }
 
+        val slopeHoriz = hypot(activeSample.forward.x, activeSample.forward.z).coerceAtLeast(0.01f)
+        val roadSlopePitchDeg = (-atan2(activeSample.forward.y, slopeHoriz) * 180f / PI.toFloat()).coerceIn(-18f, 18f)
         val targetPitch = when {
-            isAirborne -> (-velY * 1.45f).coerceIn(-24f, 18f)
+            isAirborne -> (-velY * 1.25f).coerceIn(-22f, 16f)
             onRampSlope -> -13.5f
-            else -> (-accel * 0.09f).coerceIn(-3.2f, 3.2f)
+            else -> roadSlopePitchDeg + (-accel * 0.045f).coerceIn(-1.6f, 1.6f)
         }
         val targetRoll = if (isAirborne) {
-            (-steerSmoothed * 6f).coerceIn(-7f, 7f)
+            (-steerSmoothed * 3.5f).coerceIn(-4.5f, 4.5f)
         } else {
-            (-steerSmoothed * (speedAbs / maxSpeedMs).coerceIn(0f, 1f) * 4.5f).coerceIn(-4.8f, 4.8f)
+            (-steerSmoothed * (speedAbs / maxSpeedMs).coerceIn(0f, 1f) * 2.6f).coerceIn(-2.8f, 2.8f)
         }
-        pitchDeg += (targetPitch - pitchDeg) * (10f * dt).coerceIn(0f, 1f)
-        rollDeg += (targetRoll - rollDeg) * (9f * dt).coerceIn(0f, 1f)
+        val suspAlpha = (1f - exp(-10f * dt)).coerceIn(0f, 1f)
+        pitchDeg += (targetPitch - pitchDeg) * suspAlpha
+        rollDeg += (targetRoll - rollDeg) * suspAlpha
 
         wheelSpinDeg = (wheelSpinDeg + (newForwardSpeed / 0.36f) * (180f / PI.toFloat()) * dt) % 360f
     }
@@ -821,16 +827,17 @@ class CarPhysicsEngine(
         val outDot = velX * rightVec.x + velZ * rightVec.z
         if (outDot * sign > 0f) {
             val impactSpeed = outDot * sign
-            velX -= rightVec.x * outDot * 1.25f
-            velZ -= rightVec.z * outDot * 1.25f
-            velX *= 0.86f
-            velZ *= 0.86f
+            // Slide smoothly along the guardrail instead of violent pinball bouncing
+            velX -= rightVec.x * outDot * 1.04f
+            velZ -= rightVec.z * outDot * 1.04f
+            velX *= 0.90f
+            velZ *= 0.90f
 
             if (impactSpeed > 4.2f && wallHitCooldown <= 0f) {
                 val dmg = ((impactSpeed - 3.6f) * 1.15f).toInt().coerceIn(8, 28)
                 applyDamage(dmg, "WALL HIT -$dmg%")
                 wallHitCooldown = 0.45f
-                shakeIntensity = max(shakeIntensity, (impactSpeed / 28f).coerceIn(0.25f, 0.85f))
+                shakeIntensity = max(shakeIntensity, (impactSpeed / 36f).coerceIn(0.08f, 0.36f))
                 pendingSparks.add(Vec3(posX + rightVec.x * sign * 0.9f, posY + 0.55f, posZ + rightVec.z * sign * 0.9f))
             }
         }
@@ -947,7 +954,7 @@ class CarPhysicsEngine(
                         val dmg = ((impact - 2.0f) * 0.30f).toInt().coerceIn(2, 6)
                         applyDamage(dmg, "CAR BUMP -$dmg%")
                         carHitCooldown = 0.65f
-                        shakeIntensity = max(shakeIntensity, 0.22f)
+                        shakeIntensity = max(shakeIntensity, 0.12f)
                         pendingSparks.add(Vec3((posX + ai.x) * 0.5f, posY + 0.6f, (posZ + ai.z) * 0.5f))
                     }
                 }
@@ -975,16 +982,16 @@ class CarPhysicsEngine(
                 val relDot = velX * nx + velZ * nz
                 if (relDot < 0f) {
                     val impact = abs(relDot)
-                    velX -= nx * relDot * 1.25f
-                    velZ -= nz * relDot * 1.25f
-                    velX *= 0.82f
-                    velZ *= 0.82f
+                    velX -= nx * relDot * 1.06f
+                    velZ -= nz * relDot * 1.06f
+                    velX *= 0.86f
+                    velZ *= 0.86f
 
                     if (impact > 3.0f && carHitCooldown <= 0f) {
                         val dmg = ((impact - 2.2f) * 0.34f).toInt().coerceIn(3, 8)
                         applyDamage(dmg, "TRAFFIC HIT -$dmg%")
                         carHitCooldown = 0.65f
-                        shakeIntensity = max(shakeIntensity, 0.32f)
+                        shakeIntensity = max(shakeIntensity, 0.16f)
                         pendingSparks.add(Vec3((posX + tv.x) * 0.5f, posY + 0.7f, (posZ + tv.z) * 0.5f))
                     }
                 }

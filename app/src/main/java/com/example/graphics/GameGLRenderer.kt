@@ -29,6 +29,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 
 class GameGLRenderer(
@@ -125,6 +126,8 @@ class GameGLRenderer(
     // Smooth camera state
     private var camPos = Vec3(0f, 3f, 8f)
     private var camLook = Vec3(0f, 1f, 0f)
+    private var camHeadingRad = PI.toFloat()
+    private var camGroundY = 0f
     private var currentFov = 58f
     private var cameraInitialized = false
 
@@ -211,7 +214,7 @@ class GameGLRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         val nowNs = System.nanoTime()
-        val dt = ((nowNs - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
+        val dt = ((nowNs - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.033f)
         lastFrameNs = nowNs
         animClockSec += dt
 
@@ -402,9 +405,9 @@ class GameGLRenderer(
         computeEffectiveAtmosphere(env)
         updateLightningColors(weatherEffects.lightningFlashIntensity)
 
-        val shake = maxOf(physics.shakeIntensity, weatherEffects.lightningFlashIntensity * 0.22f)
-        val shakeX = if (shake > 0.01f) sin(animClockSec * 52f) * shake * 0.34f else 0f
-        val shakeY = if (shake > 0.01f) cos(animClockSec * 61f) * shake * 0.28f else 0f
+        val shake = physics.shakeIntensity.coerceIn(0f, 0.65f)
+        val shakeX = if (shake > 0.01f) sin(animClockSec * 42f) * shake * 0.14f else 0f
+        val shakeY = if (shake > 0.01f) cos(animClockSec * 49f) * shake * 0.10f else 0f
 
         val aspect = screenWidth.toFloat() / screenHeight.toFloat()
         Matrix.perspectiveM(projMatrix, 0, currentFov, aspect, 0.25f, 1500f)
@@ -563,57 +566,56 @@ class GameGLRenderer(
     }
 
     private fun updateChaseCamera(dt: Float, pose: CarPose) {
-        val fwdX = sin(pose.headingRad)
-        val fwdZ = cos(pose.headingRad)
         val speedNorm = (physics.getCurrentSpeedMs() / (pose.spec.topSpeedKmh / 3.6f)).coerceIn(0f, 1.2f)
 
         val targetFov = when {
-            pose.isNitroActive -> 71f
+            pose.isNitroActive -> 69f
             cameraMode == CameraMode.HOOD -> 68f
-            else -> 56f + speedNorm * 8.5f
+            else -> 56f + speedNorm * 7.5f
         }
-        currentFov += (targetFov - currentFov) * (6f * dt).coerceIn(0f, 1f)
+        currentFov += (targetFov - currentFov) * (1f - exp(-6.5f * dt))
 
         val inTunnel = physics.currentZone == WorldZone.TUNNEL
-        val desiredPos: Vec3
-        val desiredLook: Vec3
+        if (!cameraInitialized) {
+            camHeadingRad = pose.headingRad
+            camGroundY = pose.y
+            cameraInitialized = true
+        } else if (cameraMode == CameraMode.HOOD) {
+            camHeadingRad = pose.headingRad
+            camGroundY = pose.y
+        } else {
+            var hDiff = (pose.headingRad - camHeadingRad) % (2f * PI.toFloat())
+            while (hDiff > PI.toFloat()) hDiff -= 2f * PI.toFloat()
+            while (hDiff < -PI.toFloat()) hDiff += 2f * PI.toFloat()
+            val headingAlpha = (1f - exp(-8.5f * dt)).coerceIn(0f, 1f)
+            camHeadingRad += hDiff * headingAlpha
+            val yAlpha = (1f - exp(-14f * dt)).coerceIn(0f, 1f)
+            camGroundY += (pose.y - camGroundY) * yAlpha
+        }
+
+        val cFwdX = sin(camHeadingRad)
+        val cFwdZ = cos(camHeadingRad)
+        val pFwdX = sin(pose.headingRad)
+        val pFwdZ = cos(pose.headingRad)
+
         when (cameraMode) {
             CameraMode.CHASE -> {
-                val distBack = 6.4f + speedNorm * 0.9f
-                val camH = if (inTunnel) 2.15f else 2.55f
-                desiredPos = Vec3(pose.x - fwdX * distBack, pose.y + camH, pose.z - fwdZ * distBack)
-                desiredLook = Vec3(pose.x + fwdX * 8.5f, pose.y + 0.98f, pose.z + fwdZ * 8.5f)
+                val distBack = 6.3f + speedNorm * 0.85f
+                val camH = if (inTunnel) 2.15f else 2.52f
+                camPos = Vec3(pose.x - cFwdX * distBack, camGroundY + camH, pose.z - cFwdZ * distBack)
+                camLook = Vec3(pose.x + cFwdX * 8.5f, camGroundY + 1.02f, pose.z + cFwdZ * 8.5f)
             }
             CameraMode.FAR_CHASE -> {
-                val distBack = 9.0f + speedNorm * 1.2f
-                val camH = if (inTunnel) 2.55f else 3.55f
-                desiredPos = Vec3(pose.x - fwdX * distBack, pose.y + camH, pose.z - fwdZ * distBack)
-                desiredLook = Vec3(pose.x + fwdX * 10.5f, pose.y + 1.08f, pose.z + fwdZ * 10.5f)
+                val distBack = 8.9f + speedNorm * 1.15f
+                val camH = if (inTunnel) 2.55f else 3.45f
+                camPos = Vec3(pose.x - cFwdX * distBack, camGroundY + camH, pose.z - cFwdZ * distBack)
+                camLook = Vec3(pose.x + cFwdX * 10.5f, camGroundY + 1.10f, pose.z + cFwdZ * 10.5f)
             }
             CameraMode.HOOD -> {
                 // First-person cockpit/hood driving view looking over sculpted front aero fenders
-                desiredPos = Vec3(pose.x + fwdX * 0.25f, pose.y + 1.16f, pose.z + fwdZ * 0.25f)
-                desiredLook = Vec3(pose.x + fwdX * 22f, pose.y + 0.92f, pose.z + fwdZ * 22f)
+                camPos = Vec3(pose.x + pFwdX * 0.25f, pose.y + 1.16f, pose.z + pFwdZ * 0.25f)
+                camLook = Vec3(pose.x + pFwdX * 22f, pose.y + 0.92f, pose.z + pFwdZ * 22f)
             }
-        }
-
-        if (!cameraInitialized || cameraMode == CameraMode.HOOD) {
-            camPos = desiredPos
-            camLook = desiredLook
-            cameraInitialized = true
-        } else {
-            val posLerp = (9.5f * dt).coerceIn(0f, 1f)
-            val lookLerp = (14.0f * dt).coerceIn(0f, 1f)
-            camPos = Vec3(
-                camPos.x + (desiredPos.x - camPos.x) * posLerp,
-                camPos.y + (desiredPos.y - camPos.y) * posLerp,
-                camPos.z + (desiredPos.z - camPos.z) * posLerp,
-            )
-            camLook = Vec3(
-                camLook.x + (desiredLook.x - camLook.x) * lookLerp,
-                camLook.y + (desiredLook.y - camLook.y) * lookLerp,
-                camLook.z + (desiredLook.z - camLook.z) * lookLerp,
-            )
         }
     }
 

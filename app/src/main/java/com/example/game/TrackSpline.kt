@@ -611,6 +611,49 @@ class TrackSpline(samplesPerSegment: Int = 16) {
 
     fun projectConnector(x: Float, z: Float): TrackProjection = projectBranch(x, z, connectorSamples)
 
+    fun interpolateAlongProjection(
+        x: Float,
+        z: Float,
+        proj: TrackProjection,
+        list: List<TrackSample>,
+        closed: Boolean,
+    ): TrackSample {
+        val idx = proj.sample.index
+        val s = proj.sample
+        val dx = x - s.position.x
+        val dz = z - s.position.z
+        val along = dx * s.forward.x + dz * s.forward.z
+        val (a, b, frac) = if (along >= 0f) {
+            if (!closed && idx >= list.lastIndex) return s
+            val nextIdx = if (closed) (idx + 1) % list.size else idx + 1
+            val sNext = list[nextIdx]
+            val segLen = (sNext.position - s.position).length().coerceAtLeast(0.01f)
+            Triple(s, sNext, (along / segLen).coerceIn(0f, 1f))
+        } else {
+            if (!closed && idx <= 0) return s
+            val prevIdx = if (closed) (idx - 1 + list.size) % list.size else idx - 1
+            val sPrev = list[prevIdx]
+            val segLen = (s.position - sPrev.position).length().coerceAtLeast(0.01f)
+            Triple(sPrev, s, (1f + along / segLen).coerceIn(0f, 1f))
+        }
+        val pos = a.position + (b.position - a.position) * frac
+        val fwd = (a.forward + (b.forward - a.forward) * frac).normalized()
+        val right = fwd.cross(Vec3(0f, 1f, 0f)).normalized()
+        val up = right.cross(fwd).normalized()
+        return TrackSample(
+            index = s.index,
+            position = pos,
+            forward = fwd,
+            right = right,
+            up = up,
+            distance = s.distance,
+            curvature = a.curvature + (b.curvature - a.curvature) * frac,
+            t = s.t,
+            zone = s.zone,
+            halfWidth = a.halfWidth + (b.halfWidth - a.halfWidth) * frac,
+        )
+    }
+
     fun isHighCurvature(sample: TrackSample): Boolean = abs(sample.curvature) > 0.24f
 
     private fun catmullRom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: Float): Vec3 {
