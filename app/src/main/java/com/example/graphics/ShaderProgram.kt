@@ -281,7 +281,7 @@ object ShaderSources {
 
             float u = vRoadCoord.x;      // -1.0 .. +1.0 across asphalt
             float v = vRoadCoord.y;      // distance along street in meters
-            float zoneKind = vRoadCoord.z; // 0=City, 1=Highway, 2=Bridge, 3=Mountain/Tunnel
+            float zoneKind = vRoadCoord.z; // 0=City, 1=Highway, 2=Bridge, 3=Mountain/Tunnel, 4=Airport/Military, 5=Desert/Beach, 6=RacingTrack
 
             // Multi-scale procedural asphalt aggregate grain
             float grain1 = hash21(floor(vWorldPos.xz * 8.0));
@@ -291,12 +291,21 @@ object ShaderSources {
             vec3 baseTint = vec3(0.105, 0.112, 0.128);
             if (zoneKind > 1.5 && zoneKind < 2.5) {
                 // Bridge concrete-steel deck
-                baseTint = vec3(0.145, 0.152, 0.168);
+                baseTint = vec3(0.145, 0.155, 0.175);
                 float joint = 1.0 - smoothstep(0.0, 0.18, abs(fract(v / 18.0) - 0.5));
                 baseTint -= vec3(0.035) * joint;
-            } else if (zoneKind >= 2.5) {
+            } else if (zoneKind > 2.5 && zoneKind < 3.5) {
                 // Mountain granite asphalt
-                baseTint = vec3(0.120, 0.122, 0.132);
+                baseTint = vec3(0.122, 0.125, 0.136);
+            } else if (zoneKind > 3.5 && zoneKind < 4.5) {
+                // Airport / Military concrete runway tarmac
+                baseTint = vec3(0.175, 0.185, 0.200);
+            } else if (zoneKind > 4.5 && zoneKind < 5.5) {
+                // Warm desert / coastal asphalt with sun-baked edge
+                baseTint = vec3(0.135, 0.128, 0.120);
+            } else if (zoneKind >= 5.5) {
+                // Dark high-grip Motorsport Circuit asphalt
+                baseTint = vec3(0.088, 0.094, 0.108);
             }
             vec3 asphalt = baseTint + vec3(grain * 0.036);
 
@@ -305,28 +314,43 @@ object ShaderSources {
             float trackRight = exp(-pow((u - 0.46) * 4.8, 2.0));
             asphalt *= (1.0 - (trackLeft + trackRight) * 0.14);
 
-            // Dedicated Racing Lane highlight on left side on Highway & City Express
-            if (zoneKind > 0.5 && zoneKind < 1.5 && u < -0.05 && u > -0.90) {
-                asphalt = mix(asphalt, vec3(0.085, 0.100, 0.125), 0.35);
-                // Crisp racing shoulder chevron marker near left racing lane outer edge
-                float raceEdge = smoothstep(0.84, 0.87, -u) * (1.0 - smoothstep(0.90, 0.92, -u));
-                float chev = step(0.5, fract(v * 0.28));
-                vec3 chevCol = mix(vec3(0.92, 0.22, 0.26), vec3(0.94, 0.95, 0.97), chev);
-                asphalt = mix(asphalt, chevCol, raceEdge * 0.88);
+            // Dedicated Racing Lane (Left side u < 0) with crisp Yellow racing stripes matching Map Legend!
+            if (u < -0.04 && u > -0.92) {
+                asphalt = mix(asphalt, vec3(0.082, 0.095, 0.120), 0.28);
+                if (zoneKind > 0.5 && zoneKind < 1.5) {
+                    // Highway Racing Shoulder Chevron
+                    float raceEdge = smoothstep(0.84, 0.87, -u) * (1.0 - smoothstep(0.90, 0.92, -u));
+                    float chev = step(0.5, fract(v * 0.28));
+                    vec3 chevCol = mix(vec3(0.96, 0.72, 0.14), vec3(0.94, 0.95, 0.97), chev);
+                    asphalt = mix(asphalt, chevCol, raceEdge * 0.88);
+                }
             }
 
-            // Crisp white outer edge lines
-            float edgeLine = smoothstep(0.91, 0.93, abs(u)) * (1.0 - smoothstep(0.96, 0.98, abs(u)));
-            asphalt = mix(asphalt, vec3(0.90, 0.92, 0.94), edgeLine);
+            // Left outer edge = Yellow Racing Lane boundary; Right outer edge = White Normal Lane boundary
+            float leftEdge = smoothstep(0.91, 0.93, -u) * (1.0 - smoothstep(0.96, 0.98, -u));
+            float rightEdge = smoothstep(0.91, 0.93, u) * (1.0 - smoothstep(0.96, 0.98, u));
+            asphalt = mix(asphalt, vec3(0.98, 0.80, 0.16), leftEdge * 0.94);
+            asphalt = mix(asphalt, vec3(0.92, 0.94, 0.96), rightEdge * 0.94);
 
-            // Double-yellow center divider separating Traffic vs Racing direction
-            float doubleYellow = (1.0 - smoothstep(0.012, 0.022, abs(abs(u) - 0.026)));
-            asphalt = mix(asphalt, vec3(0.96, 0.78, 0.20), doubleYellow * 0.92);
+            // Double center divider separating Yellow Racing Lane (left) vs White Normal Traffic Lane (right)
+            float centerLeftYellow = (1.0 - smoothstep(0.012, 0.022, abs(u + 0.028)));
+            float centerRightWhite = (1.0 - smoothstep(0.012, 0.022, abs(u - 0.028)));
+            asphalt = mix(asphalt, vec3(0.98, 0.80, 0.16), centerLeftYellow * 0.94);
+            asphalt = mix(asphalt, vec3(0.92, 0.94, 0.96), centerRightWhite * 0.88);
 
-            // White dashed lane dividers (2 traffic lanes on right + 2 racing/fast lanes on left)
+            // Dashed sub-lane dividers: Yellow dashes in Racing Lane (-0.48), White dashes in Normal Lane (+0.48)
             float dashMask = step(0.45, fract(v * 0.085));
-            float subLaneDash = (1.0 - smoothstep(0.014, 0.024, abs(abs(u) - 0.48))) * dashMask;
-            asphalt = mix(asphalt, vec3(0.88, 0.90, 0.93), subLaneDash * 0.78);
+            float racingSubDash = (1.0 - smoothstep(0.014, 0.024, abs(u + 0.48))) * dashMask;
+            float normalSubDash = (1.0 - smoothstep(0.014, 0.024, abs(u - 0.48))) * dashMask;
+            asphalt = mix(asphalt, vec3(0.96, 0.78, 0.20), racingSubDash * 0.82);
+            asphalt = mix(asphalt, vec3(0.90, 0.92, 0.95), normalSubDash * 0.82);
+
+            // Airport Runway bold centerline blocks
+            if (zoneKind > 3.5 && zoneKind < 4.5) {
+                float rwDash = step(0.40, fract(v * 0.045));
+                float rwCenter = (1.0 - smoothstep(0.04, 0.07, abs(u))) * rwDash;
+                asphalt = mix(asphalt, vec3(0.95, 0.96, 0.98), rwCenter * 0.85);
+            }
 
             // Urban Zebra Pedestrian Crosswalks in City every 145m
             if (zoneKind < 0.5) {

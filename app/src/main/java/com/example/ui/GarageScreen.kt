@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.NightlightRound
@@ -60,23 +61,30 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import android.graphics.BitmapFactory
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.game.GameUiState
 import com.example.model.CarPaint
 import com.example.model.CarSpec
@@ -121,6 +129,7 @@ fun GarageScreen(
     onToggleSound: () -> Unit,
     onLaunchCareerEvent: (CareerEvent) -> Unit,
     onLaunchPvpDuel: () -> Unit,
+    onOpenWorldMap: () -> Unit,
     onStartRace: () -> Unit,
 ) {
     val baseSpec = CarSpec.byId(uiState.selectedCar)
@@ -178,6 +187,7 @@ fun GarageScreen(
                         onSelectEnvironment = onSelectEnvironment,
                         onToggleAutoDayNight = onToggleAutoDayNight,
                         onSelectRaceMode = onSelectRaceMode,
+                        onOpenWorldMap = onOpenWorldMap,
                         onStartRace = onStartRace,
                     )
                 } else {
@@ -196,6 +206,7 @@ fun GarageScreen(
                         onSelectEnvironment = onSelectEnvironment,
                         onToggleAutoDayNight = onToggleAutoDayNight,
                         onSelectRaceMode = onSelectRaceMode,
+                        onOpenWorldMap = onOpenWorldMap,
                         onStartRace = onStartRace,
                     )
                 }
@@ -258,15 +269,43 @@ private fun GarageTopResourceBar(
                         )
                     }
                 } else {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_garage_hero_1796453351589),
-                        contentDescription = "Apex Street emblem",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, RacingCrimson.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
-                    )
+                    val context = LocalContext.current
+                    val emblemBitmap by produceState<ImageBitmap?>(initialValue = null) {
+                        value = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                                BitmapFactory.decodeResource(context.resources, R.drawable.img_garage_hero_1796453351589, opts)
+                                    ?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                    }
+                    if (emblemBitmap != null) {
+                        Image(
+                            bitmap = emblemBitmap!!,
+                            contentDescription = "Apex Street emblem",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, RacingCrimson.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(RacingCrimson.copy(alpha = 0.25f))
+                                .border(1.dp, RacingCrimson.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsCar,
+                                contentDescription = "Apex Street emblem",
+                                tint = RacingCrimson,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
 
                 Column {
@@ -391,6 +430,7 @@ private fun LandscapeGarageLayout(
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
     onToggleAutoDayNight: () -> Unit,
     onSelectRaceMode: (RaceMode) -> Unit,
+    onOpenWorldMap: () -> Unit,
     onStartRace: () -> Unit,
 ) {
     Box(
@@ -495,8 +535,17 @@ private fun LandscapeGarageLayout(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            StreetCtaButton(
+                label = "MAP",
+                icon = Icons.Default.Explore,
+                gradient = listOf(Color(0xFF047857), NitroEmerald),
+                textColor = CarbonVoid,
+                onClick = onOpenWorldMap,
+                tag = "garage_world_map_button",
+                modifier = Modifier.width(106.dp),
+            )
             StreetCtaButton(
                 label = "PVP",
                 icon = Icons.Default.EmojiEvents,
@@ -504,7 +553,7 @@ private fun LandscapeGarageLayout(
                 textColor = CarbonVoid,
                 onClick = { onSelectSubScreen(GarageSubScreen.PVP_VS) },
                 tag = "cta_pvp",
-                modifier = Modifier.width(126.dp),
+                modifier = Modifier.width(104.dp),
             )
             StreetCtaButton(
                 label = "CAREER",
@@ -513,7 +562,7 @@ private fun LandscapeGarageLayout(
                 textColor = Color.White,
                 onClick = { onSelectSubScreen(GarageSubScreen.CAREER) },
                 tag = "cta_career",
-                modifier = Modifier.width(142.dp),
+                modifier = Modifier.width(120.dp),
             )
             StreetCtaButton(
                 label = "RACE",
@@ -522,7 +571,7 @@ private fun LandscapeGarageLayout(
                 textColor = Color.White,
                 onClick = onStartRace,
                 tag = "start_race_button",
-                modifier = Modifier.width(142.dp),
+                modifier = Modifier.width(122.dp),
             )
         }
     }
@@ -544,6 +593,7 @@ private fun PortraitGarageLayout(
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
     onToggleAutoDayNight: () -> Unit,
     onSelectRaceMode: (RaceMode) -> Unit,
+    onOpenWorldMap: () -> Unit,
     onStartRace: () -> Unit,
 ) {
     Column(
@@ -649,10 +699,10 @@ private fun PortraitGarageLayout(
                 }
             }
 
-            // Bottom Action Row: UPGRADE | REFIT | PVP | CAREER | RACE
+            // Bottom Action Row: UPGRADE | REFIT | MAP | PVP
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 GarageTileButton(
                     title = "UPGRADE",
@@ -681,13 +731,22 @@ private fun PortraitGarageLayout(
                     modifier = Modifier.weight(1f),
                 )
                 GarageTileButton(
-                    title = "PVP VS",
+                    title = "MAP",
+                    icon = Icons.Default.Explore,
+                    accent = NitroEmerald,
+                    selected = false,
+                    onClick = onOpenWorldMap,
+                    tag = "garage_world_map_button",
+                    modifier = Modifier.weight(0.9f),
+                )
+                GarageTileButton(
+                    title = "PVP",
                     icon = Icons.Default.EmojiEvents,
                     accent = TelemetryCyan,
                     selected = false,
                     onClick = { onSelectSubScreen(GarageSubScreen.PVP_VS) },
                     tag = "cta_pvp",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.85f),
                 )
             }
 

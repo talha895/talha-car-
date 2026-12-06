@@ -10,14 +10,48 @@ enum class PerformanceTier(val code: String, val accentColor: Color) {
     S("S", Color(0xFFA855F7)),
 }
 
-enum class WorldZone(val displayName: String) {
-    CITY("Downtown City"),
-    COASTAL_BRIDGE("Bay Suspension Bridge"),
-    HIGHWAY("Coastal Highway 120"),
-    TUNNEL("Alpine Tunnel"),
-    MOUNTAIN("Mountain Pass"),
-    VALLEY_BRIDGE("Canyon Arch Bridge"),
+enum class WorldZone(
+    val displayName: String,
+    val subtitle: String,
+    val badgeColor: Color,
+) {
+    CITY("Main City", "Skyscrapers, Central Spire & Downtown Plaza", Color(0xFF38BDF8)),
+    FOREST_AREA("Forest Area", "Dense evergreen woods & winding nature trails", Color(0xFF22C55E)),
+    MOUNTAIN("Snowy Mountains", "High alpine switchbacks & cascading waterfalls", Color(0xFFE2E8F0)),
+    TUNNEL("Mountain Tunnel", "Illuminated rock vault through alpine ridge", Color(0xFF94A3B8)),
+    DESERT_AREA("Desert Area", "Golden sand dunes, canyon cliffs & desert scrub", Color(0xFFF59E0B)),
+    MILITARY_BASE("Military Base", "Fortified airbase tarmac, hangars & fighter jets", Color(0xFF84CC16)),
+    VALLEY_BRIDGE("Lake View", "Turquoise lake crossing & island arch bridge", Color(0xFF06B6D4)),
+    HILL_AREA("Hill Area", "Rolling green switchbacks & summit radio tower", Color(0xFF10B981)),
+    AIRPORT("Airport", "Wide paved runway, terminal & parked airliners", Color(0xFF60A5FA)),
+    RACING_TRACK("Racing Track", "Stadium grandstands, FIA curbs & circuit oval", Color(0xFFEF4444)),
+    PORT_CITY("Port City", "Harbor gantry cranes, containers & cargo ship", Color(0xFFF97316)),
+    COASTAL_BRIDGE("Bay Suspension Bridge", "Twin-pylon suspension spans over open ocean", Color(0xFF38BDF8)),
+    LIGHTHOUSE_POINT("Lighthouse Point", "Coastal cliff headland & beacon tower", Color(0xFFF43F5E)),
+    BEACH_CITY("Beach City", "Golden sandy coast, Ferris wheel & boardwalk", Color(0xFFFBBF24)),
+    HIGHWAY("Coastal Highway", "Multi-lane expressway with dedicated racing lane", Color(0xFFFB923C)),
 }
+
+enum class PoiType(val label: String, val accentColor: Color) {
+    RACE_POINT("Race Point", Color(0xFFFFFFFF)),
+    GARAGE("Garage", Color(0xFFEF4444)),
+    FUEL_STATION("Fuel Station", Color(0xFFFACC15)),
+    WORKSHOP("Workshop", Color(0xFF38BDF8)),
+    HOTEL("Hotel", Color(0xFF60A5FA)),
+    SHOP("Shop", Color(0xFFA855F7)),
+    HOSPITAL("Hospital", Color(0xFFF43F5E)),
+    PARK("Park / Nature", Color(0xFF22C55E)),
+}
+
+data class WorldPoi(
+    val id: String,
+    val title: String,
+    val type: PoiType,
+    val zone: WorldZone,
+    val normX: Float,
+    val normZ: Float,
+    val sampleIndex: Int,
+)
 
 enum class TrafficVehicleType {
     SEDAN,
@@ -581,7 +615,8 @@ data class TelemetryState(
     val rivalMapDots: List<Pair<Float, Float>> = emptyList(),
     val trafficMapDots: List<Pair<Float, Float>> = emptyList(),
     val nextCheckpointMapDot: Pair<Float, Float>? = null,
-    val currentZoneName: String = "Downtown City",
+    val currentZoneName: String = "Main City",
+    val currentZone: WorldZone = WorldZone.CITY,
     val checkpointIndex: Int = 0,
     val totalCheckpoints: Int = 0,
     val dayTimeLabel: String = "Daylight",

@@ -255,4 +255,40 @@ class CarPhysicsTest {
         assertTrue(initial.nextCheckpointMapDot != null)
         assertTrue(initial.trafficMapDots.isNotEmpty())
     }
+
+    @Test
+    fun grandIslandMap_allRegionsAndTeleportationWorkSmoothly() {
+        val track = TrackSpline()
+        assertEquals(WorldZone.entries.toSet(), track.regionAnchors.map { it.zone }.toSet())
+        assertTrue("Map must expose POIs for legends", track.worldPois.size >= 15)
+        assertTrue("Mini-map segments should cover every road section", track.miniMapSegments.size >= 15)
+
+        val physics = CarPhysicsEngine(track)
+        physics.resetSession(
+            spec = CarSpec.ALL.first(),
+            paint = CarPaint.CRIMSON,
+            mode = RaceMode.FREE_DRIVE,
+            savedBestLapMs = null,
+        )
+
+        val targetZones = listOf(
+            WorldZone.AIRPORT,
+            WorldZone.LIGHTHOUSE_POINT,
+            WorldZone.DESERT_AREA,
+            WorldZone.MILITARY_BASE,
+            WorldZone.MOUNTAIN,
+            WorldZone.VALLEY_BRIDGE,
+        )
+        for (zone in targetZones) {
+            val idx = track.sampleIndexForZone(zone)
+            physics.teleportToSample(idx)
+            var telemetry = physics.update(0.016f, ControlInputs(throttle = 1f))
+            assertEquals("Teleported car must be inside $zone", zone, telemetry.currentZone)
+            repeat(45) {
+                telemetry = physics.update(0.016f, ControlInputs(throttle = 1f))
+            }
+            assertTrue("Car must accelerate smoothly after teleporting to $zone", telemetry.speedKmh > 40)
+            assertTrue("Free Roam must never show Wrong Way", !telemetry.isWrongWay)
+        }
+    }
 }

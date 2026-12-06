@@ -1,6 +1,8 @@
 package com.example.game
 
+import com.example.model.PoiType
 import com.example.model.RaceMode
+import com.example.model.WorldPoi
 import com.example.model.WorldZone
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -86,52 +88,76 @@ data class WaterfallSpec(
     val width: Float,
 )
 
+data class IslandRegionAnchor(
+    val zone: WorldZone,
+    val sampleIndex: Int,
+    val normX: Float,
+    val normZ: Float,
+)
+
+data class MiniMapSegment(
+    val points: List<Pair<Float, Float>>,
+    val zone: WorldZone,
+)
+
 /**
- * Connected Open-World 3D Racing Network (~2,750m closed grand loop + 2 paved cross-world connectors):
- * - Zone 1: Downtown City Boulevard (skyscrapers, houses, shops, traffic lights, gas station)
- * - Zone 2: Bay Suspension Bridge (giant A-pylons & stay cables over deep harbor water)
- * - Zone 3: Coastal Highway 120 (wide 4-lane highway with double yellow lines, dedicated racing lane & gantry signs)
- * - Zone 4: Alpine Rock & Concrete Tunnel (illuminated arched tunnel through mountain cliff)
- * - Zone 5: Alpine Mountain Pass (winding climbs, pine forests, snow peaks, animated waterfalls)
- * - Zone 6: Canyon Arch Bridge (towering valley bridge back into Downtown City)
+ * Connected Grand Island Open-World Racing Network (~4,600m main grand loop + 2 paved cross-island expressways):
+ * Center: Main City (Skyscrapers, Central Spire, Garage, Fuel Station, Workshop, Hotel, Shop, Hospital, Park)
+ * NW: Forest Area -> N: Snowy Mountains + Waterfalls + Mountain Tunnel -> NE: Desert Area & Military Base
+ * E: Lake View Island Bridge & Hill Area (Radio Tower) -> SE: Airport Runway & Racing Track Stadium
+ * S: Port City (Cranes & Cargo Ship) -> SW: Twin Suspension Bridges & Lighthouse Point -> W: Beach City & Highway
  */
 class TrackSpline(samplesPerSegment: Int = 16) {
-    // Base city width kept for CarPhysicsTest corridor compatibility; wider sections expand smoothly per zone
     val roadHalfWidth = 8.4f
     val curbWidth = 1.1f
     val barrierOffset = 13.8f
 
-    val shortcutHalfWidth = 5.6f
-    val shortcutBarrierOffset = 7.4f
+    val shortcutHalfWidth = 5.8f
+    val shortcutBarrierOffset = 7.6f
 
-    val connectorHalfWidth = 6.2f
-    val connectorBarrierOffset = 8.0f
+    val connectorHalfWidth = 6.8f
+    val connectorBarrierOffset = 8.8f
 
     private val controlPoints = listOf(
-        Vec3(0f, 0.0f, 0f),          // 0: Start/Finish straight (City)
-        Vec3(0f, 0.0f, -70f),        // 1: Mid straight (straight x=0 for samples 0..31!)
-        Vec3(0f, 0.1f, -140f),       // 2: Downtown Plaza
-        Vec3(0f, 0.4f, -208f),       // 3: North Downtown Junction
-        Vec3(62f, 2.2f, -268f),      // 4: Bayfront Approach
-        Vec3(162f, 6.4f, -286f),     // 5: Coastal Suspension Bridge West Pylon
-        Vec3(275f, 10.8f, -278f),    // 6: Coastal Suspension Bridge Mid-Span Peak
-        Vec3(392f, 11.4f, -252f),    // 7: Coastal Suspension Bridge East Pylon
-        Vec3(498f, 6.0f, -205f),     // 8: Coastal Highway Entry Gantry
-        Vec3(588f, 2.4f, -125f),     // 9: Wide 4-Lane Highway North
-        Vec3(630f, 2.0f, -5f),       // 10: Wide 4-Lane Highway Mid-Straight
-        Vec3(625f, 2.4f, 125f),      // 11: Wide 4-Lane Highway South
-        Vec3(568f, 4.8f, 240f),      // 12: Foothills Turn toward Tunnel
-        Vec3(475f, 8.4f, 315f),      // 13: Mountain Tunnel West Portal
-        Vec3(368f, 11.6f, 340f),     // 14: Mountain Tunnel Exit into Alpine Valley
-        Vec3(262f, 16.5f, 348f),     // 15: Mountain Switchback Base (Shortcut Merge)
-        Vec3(165f, 23.0f, 398f),     // 16: Alpine Pine Ridge Climb
-        Vec3(48f, 31.0f, 415f),      // 17: Waterfall Cliff Overlook
-        Vec3(-75f, 33.5f, 380f),     // 18: High Mountain Summit Crest
-        Vec3(-165f, 26.5f, 295f),    // 19: Winding Alpine Descent
-        Vec3(-158f, 20.5f, 195f),    // 20: Canyon Arch Bridge North Tower
-        Vec3(-105f, 13.5f, 150f),    // 21: Canyon Arch Bridge South Span
-        Vec3(0f, 3.2f, 128f),        // 22: West Suburb Return Entry
-        Vec3(0f, 0.4f, 64f),         // 23: Final Approach to Start/Finish (x=0 aligned!)
+        Vec3(0f, 0.0f, 0f),          // 0: Main City Start/Finish (exact straight x=0!)
+        Vec3(0f, 0.0f, -55f),        // 1: Main City Central Boulevard (exact straight x=0!)
+        Vec3(0f, 0.2f, -115f),       // 2: Main City North Plaza (exact straight x=0!)
+        Vec3(-65f, 1.2f, -185f),     // 3: Main City NW Ring Exit
+        Vec3(-215f, 3.8f, -238f),    // 4: Forest Area East Entry
+        Vec3(-355f, 7.5f, -278f),    // 5: Forest Area Winding Pines & Pond
+        Vec3(-385f, 15.0f, -368f),   // 6: Snowy Mountains West Ascent
+        Vec3(-245f, 29.0f, -438f),   // 7: Snowy Mountains Hairpin Ridge
+        Vec3(-85f, 36.5f, -455f),    // 8: Snowy Mountains Summit & Waterfall Cliff
+        Vec3(65f, 26.5f, -430f),     // 9: Snowy Mountains East Descent
+        Vec3(175f, 14.5f, -395f),    // 10: Mountain Tunnel West Portal
+        Vec3(270f, 9.0f, -370f),     // 11: Mountain Tunnel East Exit -> Desert
+        Vec3(375f, 5.2f, -410f),     // 12: Desert Area Sand Dunes
+        Vec3(495f, 4.0f, -415f),     // 13: Desert Area Canyon Mesa
+        Vec3(615f, 3.2f, -355f),     // 14: Military Base North Gate
+        Vec3(655f, 3.0f, -230f),     // 15: Military Base Hangars & Fighter Jets
+        Vec3(555f, 6.2f, -140f),     // 16: Lake View Bridge East Approach
+        Vec3(435f, 8.8f, -135f),     // 17: Lake View Mid-Lake Island Span
+        Vec3(345f, 4.8f, -110f),     // 18: Lake View West Bank
+        Vec3(475f, 11.5f, -35f),     // 19: Hill Area Switchback Climb
+        Vec3(635f, 19.5f, -20f),     // 20: Hill Area Radio Tower Summit
+        Vec3(665f, 11.5f, 95f),      // 21: Hill Area South Descent
+        Vec3(635f, 2.2f, 215f),      // 22: Airport Runway North Threshold
+        Vec3(565f, 2.0f, 315f),      // 23: Airport Terminal & Airliners
+        Vec3(445f, 2.2f, 330f),      // 24: Racing Track Stadium North Straight
+        Vec3(325f, 2.2f, 325f),      // 25: Racing Track Grandstand Turn
+        Vec3(175f, 2.2f, 305f),      // 26: Port City East Container Terminal
+        Vec3(-15f, 2.2f, 300f),      // 27: Port City Harbor Cranes & Cargo Ship
+        Vec3(-175f, 3.8f, 320f),     // 28: South Suspension Bridge East Approach
+        Vec3(-345f, 10.8f, 370f),    // 29: South Suspension Bridge Mid-Span
+        Vec3(-515f, 8.5f, 385f),     // 30: Lighthouse Point Cliff Loop
+        Vec3(-560f, 6.8f, 305f),     // 31: Lighthouse Point Beacon Overlook
+        Vec3(-455f, 9.8f, 235f),     // 32: West Bay Suspension Bridge
+        Vec3(-355f, 3.2f, 175f),     // 33: Beach City Pier & Ferris Wheel
+        Vec3(-315f, 2.2f, 55f),      // 34: Beach City Boardwalk North
+        Vec3(-245f, 2.2f, -40f),     // 35: Coastal Highway West Junction
+        Vec3(-135f, 2.0f, 95f),      // 36: Coastal Highway Ring South
+        Vec3(0f, 1.0f, 118f),        // 37: Main City South Entry (exact x=0!)
+        Vec3(0f, 0.4f, 62f),         // 38: Final Approach to Start/Finish (exact x=0!)
     )
 
     val samples: List<TrackSample>
@@ -139,9 +165,9 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     val connectorSamples: List<TrackSample>
 
     val shortcutEntryMainIdx: Int = 26
-    val shortcutExitMainIdx: Int = 248
-    val connectorEntryMainIdx: Int = 46
-    val connectorExitMainIdx: Int = 166
+    val shortcutExitMainIdx: Int = 288
+    val connectorEntryMainIdx: Int = 392
+    val connectorExitMainIdx: Int = 540
 
     val shortcutEntryDist: Float
     val shortcutExitDist: Float
@@ -154,8 +180,11 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     val minZ: Float
     val maxZ: Float
     val miniMapPoints: List<Pair<Float, Float>>
+    val miniMapSegments: List<MiniMapSegment>
     val shortcutMiniMapPoints: List<Pair<Float, Float>>
     val connectorMiniMapPoints: List<Pair<Float, Float>>
+    val regionAnchors: List<IslandRegionAnchor>
+    val worldPois: List<WorldPoi>
     val jumpRamps: List<JumpRamp>
     val bombSpawns: List<BombSpawn>
     val waterfalls: List<WaterfallSpec>
@@ -230,12 +259,12 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         }
 
         samples = built
-        minX = xMin - 48f
-        maxX = xMax + 48f
-        minZ = zMin - 48f
-        maxZ = zMax + 48f
+        minX = xMin - 72f
+        maxX = xMax + 72f
+        minZ = zMin - 72f
+        maxZ = zMax + 72f
 
-        // 1) Express Cross-World Shortcut: leaves Downtown right side (idx 26) -> Mountain Foothills left side (idx 248)
+        // 1) Central Park -> Lake View Express Highway (leaves Main City right side idx 26 -> Lake View West Bank idx 288)
         val sEntry = samples[shortcutEntryMainIdx]
         val sExit = samples[shortcutExitMainIdx]
         shortcutEntryDist = sEntry.distance
@@ -244,9 +273,8 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         val scControls = listOf(
             sEntry.position - sEntry.forward * 14f + sEntry.right * 2.5f,
             sEntry.position + sEntry.right * 4.2f,
-            Vec3(120f, 3.6f, -72f),
-            Vec3(235f, 8.2f, 85f),
-            Vec3(252f, 14.2f, 245f),
+            Vec3(115f, 2.8f, -118f),
+            Vec3(235f, 4.2f, -114f),
             sExit.position - sExit.right * 4.0f,
             sExit.position + sExit.forward * 16f,
         )
@@ -254,18 +282,19 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         shortcutTotalLength = scBuilt.lastOrNull()?.distance?.coerceAtLeast(1f) ?: 1f
         shortcutSamples = scBuilt.map { it.copy(t = it.distance / shortcutTotalLength) }
 
-        // 2) Highway East-West Connector: Downtown North (idx 46 right side) -> Coastal Highway (idx 166 right side)
+        // 2) Sweeping Grand East-West Elevated Highway (Racing Track idx 392 -> Beach City idx 540 across South Main City)
         val cEntry = samples[connectorEntryMainIdx]
         val cExit = samples[connectorExitMainIdx]
         val connControls = listOf(
             cEntry.position - cEntry.forward * 14f + cEntry.right * 2.5f,
             cEntry.position + cEntry.right * 4.5f,
-            Vec3(185f, 2.2f, -155f),
-            Vec3(415f, 2.5f, -75f),
+            Vec3(245f, 7.6f, 195f),
+            Vec3(0f, 8.4f, 190f),
+            Vec3(-220f, 6.8f, 185f),
             cExit.position + cExit.right * 4.5f,
             cExit.position + cExit.forward * 16f,
         )
-        val connBuilt = buildBranchSamples(connControls, segSteps = 14, halfWidth = connectorHalfWidth)
+        val connBuilt = buildBranchSamples(connControls, segSteps = 16, halfWidth = connectorHalfWidth)
         connectorTotalLength = connBuilt.lastOrNull()?.distance?.coerceAtLeast(1f) ?: 1f
         connectorSamples = connBuilt.map { it.copy(t = it.distance / connectorTotalLength) }
 
@@ -274,6 +303,24 @@ class TrackSpline(samplesPerSegment: Int = 16) {
             mapPts.add(normalizeToMap(samples[i].position.x, samples[i].position.z))
         }
         miniMapPoints = mapPts
+
+        // Zone-colored road segments for Legend-accurate World Map & Mini-Map rendering
+        val segList = mutableListOf<MiniMapSegment>()
+        var curZone = samples[0].zone
+        var curPts = mutableListOf(normalizeToMap(samples[0].position.x, samples[0].position.z))
+        for (i in 1 until samples.size step 2) {
+            val s = samples[i]
+            val pt = normalizeToMap(s.position.x, s.position.z)
+            curPts.add(pt)
+            if (s.zone != curZone) {
+                segList.add(MiniMapSegment(curPts, curZone))
+                curZone = s.zone
+                curPts = mutableListOf(pt)
+            }
+        }
+        curPts.add(normalizeToMap(samples[0].position.x, samples[0].position.z))
+        segList.add(MiniMapSegment(curPts, curZone))
+        miniMapSegments = segList
 
         val scMapPts = mutableListOf<Pair<Float, Float>>()
         for (i in shortcutSamples.indices step 3) {
@@ -287,39 +334,104 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         }
         connectorMiniMapPoints = connMapPts
 
-        // 3D Jump Ramps (ramp[0] in left racing lane -3.4f, width 5.2f so center line stays flat for bomb)
+        // Region Anchors & Points of Interest matching every zone on the Island Map
+        val anchorIndices = listOf(
+            WorldZone.CITY to 10,
+            WorldZone.FOREST_AREA to 74,
+            WorldZone.MOUNTAIN to 128,
+            WorldZone.TUNNEL to 168,
+            WorldZone.DESERT_AREA to 204,
+            WorldZone.MILITARY_BASE to 240,
+            WorldZone.VALLEY_BRIDGE to 272,
+            WorldZone.HILL_AREA to 322,
+            WorldZone.AIRPORT to 368,
+            WorldZone.RACING_TRACK to 400,
+            WorldZone.PORT_CITY to 434,
+            WorldZone.COASTAL_BRIDGE to 464,
+            WorldZone.LIGHTHOUSE_POINT to 496,
+            WorldZone.BEACH_CITY to 544,
+            WorldZone.HIGHWAY to 576,
+        )
+        regionAnchors = anchorIndices.map { (zone, idx) ->
+            val s = samples[idx % samples.size]
+            val (nx, nz) = normalizeToMap(s.position.x, s.position.z)
+            IslandRegionAnchor(zone = zone, sampleIndex = idx, normX = nx, normZ = nz)
+        }
+
+        val poiSpecs = listOf(
+            Triple("race_city", "Main City Sprint", PoiType.RACE_POINT) to (WorldZone.CITY to 16),
+            Triple("race_forest", "Forest Trail Race", PoiType.RACE_POINT) to (WorldZone.FOREST_AREA to 76),
+            Triple("race_snow", "Snowy Summit", PoiType.RACE_POINT) to (WorldZone.MOUNTAIN to 128),
+            Triple("race_desert", "Desert Canyon Run", PoiType.RACE_POINT) to (WorldZone.DESERT_AREA to 204),
+            Triple("race_military", "Airbase Dash", PoiType.RACE_POINT) to (WorldZone.MILITARY_BASE to 240),
+            Triple("race_lake", "Lake View Crossing", PoiType.RACE_POINT) to (WorldZone.VALLEY_BRIDGE to 272),
+            Triple("race_hill", "Hill Switchbacks", PoiType.RACE_POINT) to (WorldZone.HILL_AREA to 320),
+            Triple("race_track", "Grand Oval Track", PoiType.RACE_POINT) to (WorldZone.RACING_TRACK to 400),
+            Triple("race_port", "Port Docks Sprint", PoiType.RACE_POINT) to (WorldZone.PORT_CITY to 434),
+            Triple("race_lighthouse", "Lighthouse Cliff", PoiType.RACE_POINT) to (WorldZone.LIGHTHOUSE_POINT to 496),
+            Triple("race_beach", "Beach Boardwalk", PoiType.RACE_POINT) to (WorldZone.BEACH_CITY to 544),
+            Triple("poi_garage", "Apex Garage", PoiType.GARAGE) to (WorldZone.CITY to 610),
+            Triple("poi_fuel", "Highway Fuel Station", PoiType.FUEL_STATION) to (WorldZone.CITY to 36),
+            Triple("poi_workshop", "Port Workshop", PoiType.WORKSHOP) to (WorldZone.PORT_CITY to 424),
+            Triple("poi_hotel", "Beachfront Hotel", PoiType.HOTEL) to (WorldZone.BEACH_CITY to 536),
+            Triple("poi_shop", "Downtown Mall Shop", PoiType.SHOP) to (WorldZone.CITY to 24),
+            Triple("poi_hospital", "Central Hospital", PoiType.HOSPITAL) to (WorldZone.CITY to 602),
+            Triple("poi_park", "Emerald City Park", PoiType.PARK) to (WorldZone.FOREST_AREA to 62),
+        )
+        worldPois = poiSpecs.map { (meta, loc) ->
+            val s = samples[loc.second % samples.size]
+            val (nx, nz) = normalizeToMap(s.position.x, s.position.z)
+            WorldPoi(
+                id = meta.first,
+                title = meta.second,
+                type = meta.third,
+                zone = loc.first,
+                normX = nx,
+                normZ = nz,
+                sampleIndex = loc.second,
+            )
+        }
+
+        // 3D Jump Ramps (ramp[0] in left racing lane -3.4f, width 5.2f so center line stays flat for bomb test!)
         val rampMain1 = samples[16]
         val rampMain1Pos = rampMain1.position - rampMain1.right * 3.4f
         val rampShortcut = shortcutSamples[shortcutSamples.size / 2]
-        val rampHighway = samples[160]
-        val rampHighwayPos = rampHighway.position - rampHighway.right * 4.8f
-        val rampMountain = samples[276]
-        val rampMountainPos = rampMountain.position + rampMountain.right * 2.4f
-        val rampBridge = samples[98]
-        val rampBridgePos = rampBridge.position + rampBridge.right * 3.2f
+        val rampDesert = samples[202]
+        val rampDesertPos = rampDesert.position - rampDesert.right * 3.2f
+        val rampAirport = samples[368]
+        val rampAirportPos = rampAirport.position - rampAirport.right * 3.5f
+        val rampBridge = samples[464]
+        val rampBridgePos = rampBridge.position + rampBridge.right * 3.0f
+        val rampHighway = samples[576]
+        val rampHighwayPos = rampHighway.position - rampHighway.right * 4.4f
 
         jumpRamps = listOf(
             makeRamp(rampMain1Pos, rampMain1, width = 5.2f, length = 11.5f, height = 2.45f, launchBoost = 1.40f),
-            makeRamp(rampShortcut.position, rampShortcut, width = 6.2f, length = 12.0f, height = 2.85f, launchBoost = 1.48f),
-            makeRamp(rampHighwayPos, rampHighway, width = 6.0f, length = 13.0f, height = 2.75f, launchBoost = 1.46f),
-            makeRamp(rampBridgePos, rampBridge, width = 5.8f, length = 12.0f, height = 2.50f, launchBoost = 1.42f),
-            makeRamp(rampMountainPos, rampMountain, width = 5.6f, length = 11.5f, height = 2.65f, launchBoost = 1.44f),
+            makeRamp(rampShortcut.position, rampShortcut, width = 6.0f, length = 12.0f, height = 2.80f, launchBoost = 1.46f),
+            makeRamp(rampDesertPos, rampDesert, width = 5.8f, length = 12.0f, height = 2.65f, launchBoost = 1.44f),
+            makeRamp(rampAirportPos, rampAirport, width = 6.4f, length = 13.0f, height = 2.95f, launchBoost = 1.50f),
+            makeRamp(rampBridgePos, rampBridge, width = 5.6f, length = 11.5f, height = 2.50f, launchBoost = 1.42f),
+            makeRamp(rampHighwayPos, rampHighway, width = 6.0f, length = 12.5f, height = 2.75f, launchBoost = 1.45f),
         )
 
         // Hazard Bombs placed cleanly (bombs[0] at samples[19] offset 0f for straight-drive test!)
         val bombConfigs = listOf(
             19 to 0.0f,
-            54 to -2.2f,
-            92 to -2.8f,
-            136 to 3.4f,
-            174 to -4.2f,
-            210 to 2.2f,
-            240 to -1.8f,
-            268 to 2.2f,
-            296 to -1.8f,
-            326 to 2.4f,
-            354 to -2.0f,
-            372 to 1.8f,
+            68 to -2.2f,
+            116 to 2.2f,
+            152 to -2.4f,
+            196 to 2.6f,
+            242 to -3.0f,
+            274 to 2.4f,
+            326 to -2.0f,
+            372 to 3.4f,
+            404 to -2.6f,
+            442 to 2.2f,
+            472 to -2.4f,
+            504 to 2.0f,
+            548 to -2.8f,
+            584 to -4.0f,
+            612 to 1.8f,
         )
         val builtBombs = mutableListOf<BombSpawn>()
         for ((idx, lat) in bombConfigs) {
@@ -332,16 +444,20 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         builtBombs.add(BombSpawn(scBombPos.x, scBombPos.y, scBombPos.z))
         bombSpawns = builtBombs
 
-        // Animated 3D Waterfalls near Mountain Ridge Lookout & Valley Gorge
-        val wfSample1 = samples[272]
-        val wfTop1 = wfSample1.position + wfSample1.right * 24f + Vec3(0f, 36f, 0f)
-        val wfBot1 = wfSample1.position + wfSample1.right * 19f + Vec3(0f, -24f, 0f)
-        val wfSample2 = samples[324]
-        val wfTop2 = wfSample2.position - wfSample2.right * 32f + Vec3(0f, 32f, 0f)
-        val wfBot2 = Vec3(wfTop2.x + wfSample2.right.x * 6f, -2.5f, wfTop2.z + wfSample2.right.z * 6f)
+        // Animated 3D Waterfalls (Snowy Mountains Cliff -> Forest Basin, plus Lake View Highland Cascade)
+        val wfSample1 = samples[126]
+        val wfTop1 = wfSample1.position + wfSample1.right * 26f + Vec3(0f, 34f, 0f)
+        val wfBot1 = Vec3(wfTop1.x + wfSample1.right.x * 10f, -2.5f, wfTop1.z + wfSample1.right.z * 10f)
+        val wfSample2 = samples[92]
+        val wfTop2 = wfSample2.position - wfSample2.right * 28f + Vec3(0f, 28f, 0f)
+        val wfBot2 = Vec3(wfTop2.x - wfSample2.right.x * 8f, -2.5f, wfTop2.z - wfSample2.right.z * 8f)
+        val wfSample3 = samples[296]
+        val wfTop3 = wfSample3.position + wfSample3.right * 24f + Vec3(0f, 22f, 0f)
+        val wfBot3 = Vec3(wfTop3.x + wfSample3.right.x * 8f, -2.5f, wfTop3.z + wfSample3.right.z * 8f)
         waterfalls = listOf(
-            WaterfallSpec(wfTop1, wfBot1, wfSample1.forward, width = 14f),
+            WaterfallSpec(wfTop1, wfBot1, wfSample1.forward, width = 16f),
             WaterfallSpec(wfTop2, wfBot2, wfSample2.forward, width = 12f),
+            WaterfallSpec(wfTop3, wfBot3, wfSample3.forward, width = 12f),
         )
     }
 
@@ -405,7 +521,7 @@ class TrackSpline(samplesPerSegment: Int = 16) {
                     distance = dist,
                     curvature = 0f,
                     t = 0f,
-                    zone = WorldZone.CITY,
+                    zone = WorldZone.HIGHWAY,
                     halfWidth = halfWidth,
                 )
             )
@@ -414,27 +530,45 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     }
 
     private fun zoneForSampleIndex(idx: Int): WorldZone = when (idx) {
-        in 0..74 -> WorldZone.CITY
-        in 75..123 -> WorldZone.COASTAL_BRIDGE
-        in 124..201 -> WorldZone.HIGHWAY
-        in 202..229 -> WorldZone.TUNNEL
-        in 230..311 -> WorldZone.MOUNTAIN
-        in 312..343 -> WorldZone.VALLEY_BRIDGE
+        in 0..49 -> WorldZone.CITY
+        in 50..95 -> WorldZone.FOREST_AREA
+        in 96..158 -> WorldZone.MOUNTAIN
+        in 159..179 -> WorldZone.TUNNEL
+        in 180..223 -> WorldZone.DESERT_AREA
+        in 224..255 -> WorldZone.MILITARY_BASE
+        in 256..289 -> WorldZone.VALLEY_BRIDGE
+        in 290..351 -> WorldZone.HILL_AREA
+        in 352..383 -> WorldZone.AIRPORT
+        in 384..417 -> WorldZone.RACING_TRACK
+        in 418..449 -> WorldZone.PORT_CITY
+        in 450..481 -> WorldZone.COASTAL_BRIDGE
+        in 482..511 -> WorldZone.LIGHTHOUSE_POINT
+        in 512..529 -> WorldZone.COASTAL_BRIDGE
+        in 530..561 -> WorldZone.BEACH_CITY
+        in 562..593 -> WorldZone.HIGHWAY
         else -> WorldZone.CITY
     }
 
     private fun baseHalfWidthForZone(zone: WorldZone): Float = when (zone) {
         WorldZone.CITY -> 8.4f
-        WorldZone.COASTAL_BRIDGE -> 9.8f
-        WorldZone.HIGHWAY -> 11.6f
-        WorldZone.TUNNEL -> 8.8f
+        WorldZone.FOREST_AREA -> 8.6f
         WorldZone.MOUNTAIN -> 8.8f
+        WorldZone.TUNNEL -> 8.8f
+        WorldZone.DESERT_AREA -> 9.2f
+        WorldZone.MILITARY_BASE -> 10.6f
         WorldZone.VALLEY_BRIDGE -> 9.6f
+        WorldZone.HILL_AREA -> 8.8f
+        WorldZone.AIRPORT -> 11.4f
+        WorldZone.RACING_TRACK -> 11.2f
+        WorldZone.PORT_CITY -> 9.4f
+        WorldZone.COASTAL_BRIDGE -> 9.8f
+        WorldZone.LIGHTHOUSE_POINT -> 8.4f
+        WorldZone.BEACH_CITY -> 9.2f
+        WorldZone.HIGHWAY -> 11.6f
     }
 
     private fun smoothHalfWidthForIndex(idx: Int): Float {
-        // Blend widths gently over 6 samples at zone boundaries so barriers & lane lines never step abruptly
-        val n = 384
+        val n = samplesPerTotalSegments()
         var sum = 0f
         for (off in -3..3) {
             val k = (idx + off + n) % n
@@ -442,6 +576,8 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         }
         return sum / 7f
     }
+
+    private fun samplesPerTotalSegments(): Int = controlPoints.size * 16
 
     fun barrierOffsetAt(sample: TrackSample): Float = sample.halfWidth + 2.2f
 
@@ -455,18 +591,18 @@ class TrackSpline(samplesPerSegment: Int = 16) {
 
     fun startDistanceForMode(mode: RaceMode): Float = when (mode) {
         RaceMode.CITY_RACE, RaceMode.RACE_3_LAPS, RaceMode.TIME_TRIAL, RaceMode.FREE_DRIVE -> totalLength - 8f
-        RaceMode.BRIDGE_RACE -> samples[64].distance
-        RaceMode.HIGHWAY_RACE -> samples[122].distance
-        RaceMode.MOUNTAIN_RACE -> samples[228].distance
+        RaceMode.BRIDGE_RACE -> samples[444].distance
+        RaceMode.HIGHWAY_RACE -> samples[556].distance
+        RaceMode.MOUNTAIN_RACE -> samples[92].distance
     }
 
     fun checkpointsForMode(mode: RaceMode): List<CheckpointGate> {
         if (!mode.isSectorMission) return emptyList()
         val indices = when (mode) {
-            RaceMode.CITY_RACE -> listOf(14, 28, 42, 56, 68, 78)
-            RaceMode.BRIDGE_RACE -> listOf(80, 96, 112, 128, 144, 160)
-            RaceMode.HIGHWAY_RACE -> listOf(138, 154, 170, 186, 200, 214)
-            RaceMode.MOUNTAIN_RACE -> listOf(246, 266, 286, 304, 322, 342)
+            RaceMode.CITY_RACE -> listOf(16, 32, 48, 64, 80, 96)
+            RaceMode.BRIDGE_RACE -> listOf(456, 472, 492, 512, 528, 544)
+            RaceMode.HIGHWAY_RACE -> listOf(566, 582, 598, 612, 16, 36)
+            RaceMode.MOUNTAIN_RACE -> listOf(104, 120, 136, 152, 168, 184)
             else -> emptyList()
         }
         return indices.mapIndexed { order, sIdx ->
@@ -486,6 +622,9 @@ class TrackSpline(samplesPerSegment: Int = 16) {
             )
         }
     }
+
+    fun sampleIndexForZone(zone: WorldZone): Int =
+        regionAnchors.firstOrNull { it.zone == zone }?.sampleIndex ?: 0
 
     fun normalizeToMap(worldX: Float, worldZ: Float): Pair<Float, Float> {
         val spanX = (maxX - minX).coerceAtLeast(1f)

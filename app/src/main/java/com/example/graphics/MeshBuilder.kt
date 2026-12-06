@@ -381,7 +381,9 @@ object MeshBuilder {
      * recessed dark wheel wells, hood creases, A/B/C pillars, side windows, aero splitter,
      * quad chrome exhausts, LED DRL headlights, and wraparound taillights.
      */
-    fun buildCarBodyMesh(spec: CarSpec): SurfaceMesh {
+    fun buildCarBodyMesh(spec: CarSpec): SurfaceMesh = SurfaceMesh(buildCarBodyData(spec))
+
+    fun buildCarBodyData(spec: CarSpec): FloatArray {
         val acc = SurfaceAccumulator()
         val hw = spec.width * 0.5f
         val hl = spec.length * 0.5f
@@ -607,7 +609,7 @@ object MeshBuilder {
             acc.addBox(0f, h * 0.56f, -hl * 0.992f, spec.width * 0.84f, 0.035f, 0.05f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
         }
 
-        return SurfaceMesh(acc.toFloatArray())
+        return acc.toFloatArray()
     }
 
     /**
@@ -817,16 +819,21 @@ object MeshBuilder {
     }
 
     private fun zoneKindId(zone: WorldZone): Float = when (zone) {
-        WorldZone.CITY -> 0f
+        WorldZone.CITY, WorldZone.PORT_CITY -> 0f
         WorldZone.HIGHWAY -> 1f
         WorldZone.COASTAL_BRIDGE, WorldZone.VALLEY_BRIDGE -> 2f
-        WorldZone.MOUNTAIN, WorldZone.TUNNEL -> 3f
+        WorldZone.MOUNTAIN, WorldZone.TUNNEL, WorldZone.FOREST_AREA, WorldZone.HILL_AREA -> 3f
+        WorldZone.AIRPORT, WorldZone.MILITARY_BASE -> 4f
+        WorldZone.DESERT_AREA, WorldZone.BEACH_CITY, WorldZone.LIGHTHOUSE_POINT -> 5f
+        WorldZone.RACING_TRACK -> 6f
     }
 
     /**
      * Builds the procedural multi-zone open-world asphalt/bridge/highway mesh along the spline.
      */
-    fun buildTrackRoadMesh(track: TrackSpline): RoadMesh {
+    fun buildTrackRoadMesh(track: TrackSpline): RoadMesh = RoadMesh(buildTrackRoadData(track))
+
+    fun buildTrackRoadData(track: TrackSpline): FloatArray {
         val samples = track.samples
         val count = samples.size
         val floats = ArrayList<Float>(count * 6 * RoadMesh.FLOATS_PER_VERTEX)
@@ -859,20 +866,26 @@ object MeshBuilder {
             pushVertex(l1, s1.up, -1f, v1, zk1)
         }
 
-        return RoadMesh(floats.toFloatArray())
+        return floats.toFloatArray()
     }
 
     fun buildShortcutRoadMesh(track: TrackSpline): RoadMesh =
-        buildOpenBranchRoadMesh(track.shortcutSamples, zoneKind = 1f, vOffset = 60f)
+        RoadMesh(buildShortcutRoadData(track))
+
+    fun buildShortcutRoadData(track: TrackSpline): FloatArray =
+        buildOpenBranchRoadData(track.shortcutSamples, zoneKind = 1f, vOffset = 60f)
 
     fun buildConnectorRoadMesh(track: TrackSpline): RoadMesh =
-        buildOpenBranchRoadMesh(track.connectorSamples, zoneKind = 1f, vOffset = 120f)
+        RoadMesh(buildConnectorRoadData(track))
 
-    private fun buildOpenBranchRoadMesh(
+    fun buildConnectorRoadData(track: TrackSpline): FloatArray =
+        buildOpenBranchRoadData(track.connectorSamples, zoneKind = 1f, vOffset = 120f)
+
+    private fun buildOpenBranchRoadData(
         samples: List<com.example.game.TrackSample>,
         zoneKind: Float,
         vOffset: Float,
-    ): RoadMesh {
+    ): FloatArray {
         val floats = ArrayList<Float>((samples.size - 1) * 6 * RoadMesh.FLOATS_PER_VERTEX)
         fun pushVertex(pos: Vec3, norm: Vec3, u: Float, v: Float) {
             floats.add(pos.x); floats.add(pos.y + 0.04f); floats.add(pos.z)
@@ -898,15 +911,17 @@ object MeshBuilder {
             pushVertex(r1, s1.up, 1f, v1)
             pushVertex(l1, s1.up, -1f, v1)
         }
-        return RoadMesh(floats.toFloatArray())
+        return floats.toFloatArray()
     }
 
     /**
      * Builds reflective water planes (Harbor Bay under Coastal Bridge, Pacific Coast beside Highway,
      * Canyon Gorge River under Valley Bridge) plus animated cascading 3D Waterfalls!
      */
-    fun buildWaterMesh(track: TrackSpline): WaterMesh {
-        val floats = ArrayList<Float>(4096)
+    fun buildWaterMesh(track: TrackSpline): WaterMesh = WaterMesh(buildWaterData(track))
+
+    fun buildWaterData(track: TrackSpline): FloatArray {
+        val floats = ArrayList<Float>(512)
 
         fun pushW(pos: Vec3, u: Float, v: Float, isWf: Float) {
             floats.add(pos.x); floats.add(pos.y); floats.add(pos.z)
@@ -919,27 +934,12 @@ object MeshBuilder {
         }
 
         val waterY = -2.2f
-        // 1) Harbor Bay under Coastal Suspension Bridge & East Ocean beyond Coastal Highway
+        // Surrounding Deep Ocean & Island Turquoise Lagoons (occupies all open bays, channels & Lake View!)
         addWaterQuad(
-            Vec3(140f, waterY, -135f),
-            Vec3(880f, waterY, -135f),
-            Vec3(880f, waterY, -440f),
-            Vec3(140f, waterY, -440f),
-            0f,
-        )
-        addWaterQuad(
-            Vec3(655f, waterY, 270f),
-            Vec3(920f, waterY, 270f),
-            Vec3(920f, waterY, -145f),
-            Vec3(655f, waterY, -145f),
-            0f,
-        )
-        // 2) Mountain Canyon River flowing beneath Valley Arch Bridge & Waterfall Basin
-        addWaterQuad(
-            Vec3(-310f, waterY, 375f),
-            Vec3(-48f, waterY, 375f),
-            Vec3(-48f, waterY, 85f),
-            Vec3(-310f, waterY, 85f),
+            Vec3(-1400f, waterY, 1200f),
+            Vec3(1400f, waterY, 1200f),
+            Vec3(1400f, waterY, -1200f),
+            Vec3(-1400f, waterY, -1200f),
             0f,
         )
 
@@ -973,7 +973,7 @@ object MeshBuilder {
             }
         }
 
-        return WaterMesh(floats.toFloatArray())
+        return floats.toFloatArray()
     }
 
     /**
@@ -1118,44 +1118,104 @@ object MeshBuilder {
      * - Alpine Mountain Pass (tiered rocky peaks, green hillsides, snow-capped summits, pine forests)
      * - Shortcut & Highway Cross-Connectors, Jump Ramps, and Start/Finish Skybridge
      */
-    fun buildTrackPropsMesh(track: TrackSpline, terrainGround: FloatArray): SurfaceMesh {
+    fun buildTrackPropsMesh(track: TrackSpline, terrainGround: FloatArray): SurfaceMesh =
+        SurfaceMesh(buildTrackPropsData(track, terrainGround))
+
+    fun buildTrackPropsData(track: TrackSpline, terrainGround: FloatArray): FloatArray {
         val acc = SurfaceAccumulator()
         val samples = track.samples
         val count = samples.size
+        // Pre-pack primitive road coordinates for fast zero-allocation clearance checks
+        val roadPtsCount = count + track.shortcutSamples.size + track.connectorSamples.size
+        val roadX = FloatArray(roadPtsCount)
+        val roadZ = FloatArray(roadPtsCount)
+        val roadClr = FloatArray(roadPtsCount)
+        var rp = 0
+        for (i in 0 until count) {
+            val s = samples[i]
+            roadX[rp] = s.position.x
+            roadZ[rp] = s.position.z
+            roadClr[rp] = track.barrierOffsetAt(s)
+            rp++
+        }
+        for (s in track.shortcutSamples) {
+            roadX[rp] = s.position.x
+            roadZ[rp] = s.position.z
+            roadClr[rp] = track.shortcutBarrierOffset
+            rp++
+        }
+        for (s in track.connectorSamples) {
+            roadX[rp] = s.position.x
+            roadZ[rp] = s.position.z
+            roadClr[rp] = track.connectorBarrierOffset
+            rp++
+        }
+        fun isClearOfAllRoads(px: Float, pz: Float, extraMargin: Float): Boolean {
+            for (k in 0 until roadPtsCount step 2) {
+                val dx = px - roadX[k]
+                val dz = pz - roadZ[k]
+                val minD = roadClr[k] + extraMargin
+                if (dx * dx + dz * dz < minD * minD) return false
+            }
+            return true
+        }
 
-        // 1. Deep Terrain Floor + Green Valley / Urban Ground Platforms (water basins sit at y = -2.2f cleanly!)
+        // 1. Deep Seabed + Distinct Grand Island Landmasses (carved around Lake View & Ocean Bays!)
         val cx = (track.minX + track.maxX) * 0.5f
         val cz = (track.minZ + track.maxZ) * 0.5f
         val deepSpan = 1650f
-        // Deep seabed / valley floor below water
         acc.addQuad(
-            Vec3(cx - deepSpan, -5.2f, cz + deepSpan),
-            Vec3(cx + deepSpan, -5.2f, cz + deepSpan),
-            Vec3(cx + deepSpan, -5.2f, cz - deepSpan),
-            Vec3(cx - deepSpan, -5.2f, cz - deepSpan),
-            terrainGround[0] * 0.55f, terrainGround[1] * 0.58f, terrainGround[2] * 0.62f,
+            Vec3(cx - deepSpan, -5.6f, cz + deepSpan),
+            Vec3(cx + deepSpan, -5.6f, cz + deepSpan),
+            Vec3(cx + deepSpan, -5.6f, cz - deepSpan),
+            Vec3(cx - deepSpan, -5.6f, cz - deepSpan),
+            terrainGround[0] * 0.45f, terrainGround[1] * 0.55f, terrainGround[2] * 0.65f,
             6f, MAT_STATIC,
         )
-        // Downtown City concrete basin + Central Meadow Plaza (kept west of bay harbor and east of canyon river)
-        acc.addQuad(
-            Vec3(-55f, -0.08f, 155f),
-            Vec3(150f, -0.08f, 155f),
-            Vec3(150f, -0.08f, -310f),
-            Vec3(-55f, -0.08f, -310f),
-            terrainGround[0], terrainGround[1], terrainGround[2],
-            12f, MAT_STATIC,
-        )
-        // Central Lush Valley Floor under Shortcut & Highway Connector (emerald-tinted earth)
-        acc.addQuad(
-            Vec3(140f, -0.08f, 290f),
-            Vec3(655f, -0.08f, 290f),
-            Vec3(655f, -0.08f, -145f),
-            Vec3(140f, -0.08f, -145f),
-            terrainGround[0] * 0.82f + 0.04f, terrainGround[1] * 0.95f + 0.08f, terrainGround[2] * 0.80f,
-            10f, MAT_STATIC,
-        )
 
-        // 2. Main Circuit Curbs, Bridge Decks, Tunnel Vaults, Guardrails & Zone Lighting
+        fun addTerrainPlatform(x0: Float, x1: Float, z0: Float, z1: Float, y: Float, r: Float, g: Float, b: Float) {
+            acc.addQuad(
+                Vec3(x0, y, z1),
+                Vec3(x1, y, z1),
+                Vec3(x1, y, z0),
+                Vec3(x0, y, z0),
+                r, g, b, 10f, MAT_STATIC,
+            )
+            // Subtle shoreline/cliff skirt dropping smoothly into seabed
+            val dropY = -3.8f
+            acc.addQuad(Vec3(x0, y, z1), Vec3(x0, dropY, z1), Vec3(x1, dropY, z1), Vec3(x1, y, z1), r * 0.7f, g * 0.7f, b * 0.7f, 6f, MAT_STATIC)
+            acc.addQuad(Vec3(x1, y, z0), Vec3(x1, dropY, z0), Vec3(x0, dropY, z0), Vec3(x0, y, z0), r * 0.7f, g * 0.7f, b * 0.7f, 6f, MAT_STATIC)
+            acc.addQuad(Vec3(x0, y, z0), Vec3(x0, dropY, z0), Vec3(x0, dropY, z1), Vec3(x0, y, z1), r * 0.65f, g * 0.65f, b * 0.65f, 6f, MAT_STATIC)
+            acc.addQuad(Vec3(x1, y, z1), Vec3(x1, dropY, z1), Vec3(x1, dropY, z0), Vec3(x1, y, z0), r * 0.65f, g * 0.65f, b * 0.65f, 6f, MAT_STATIC)
+        }
+
+        // West/Central Main Island Green Plains + Downtown Urban Concrete Base
+        addTerrainPlatform(-335f, 365f, -395f, 265f, -0.14f, 0.14f, 0.34f, 0.15f)
+        addTerrainPlatform(-145f, 150f, -240f, 150f, -0.06f, terrainGround[0], terrainGround[1], terrainGround[2])
+        // Forest Area Emerald Woodland (NW)
+        addTerrainPlatform(-435f, -155f, -405f, -185f, -0.10f, 0.11f, 0.31f, 0.13f)
+        // Snowy Mountains Alpine Plateau (North)
+        addTerrainPlatform(-420f, 295f, -515f, -355f, 0.85f, 0.34f, 0.38f, 0.42f)
+        // Desert Area Golden Sand Plateau (N-NE)
+        addTerrainPlatform(295f, 565f, -475f, -235f, -0.08f, 0.76f, 0.60f, 0.32f)
+        // Military Base Concrete Apron (NE)
+        addTerrainPlatform(555f, 725f, -415f, -185f, -0.05f, 0.25f, 0.27f, 0.29f)
+        // Lake View Lush Twin Mini-Islands inside the Turquoise Lake (x in [365..555], z in [-215..-55] is open water!)
+        addTerrainPlatform(405f, 470f, -165f, -110f, -0.35f, 0.14f, 0.38f, 0.16f)
+        addTerrainPlatform(445f, 495f, -95f, -55f, -0.35f, 0.16f, 0.40f, 0.18f)
+        // Hill Area Emerald Slopes (East)
+        addTerrainPlatform(555f, 725f, -115f, 155f, -0.10f, 0.14f, 0.36f, 0.16f)
+        // Airport & Racing Track South-East Peninsula
+        addTerrainPlatform(265f, 715f, 155f, 385f, -0.08f, 0.16f, 0.34f, 0.16f)
+        addTerrainPlatform(515f, 705f, 170f, 350f, -0.02f, 0.24f, 0.25f, 0.28f)
+        // Port City Concrete Waterfront Quay (South)
+        addTerrainPlatform(-215f, 265f, 245f, 355f, -0.04f, 0.26f, 0.28f, 0.31f)
+        // Beach City Golden Sand Coastline (West)
+        addTerrainPlatform(-405f, -265f, -55f, 235f, -0.10f, 0.84f, 0.74f, 0.48f)
+        // Lighthouse Point Rocky Cliff Island (SW corner connected by twin Suspension Bridges!)
+        addTerrainPlatform(-615f, -470f, 255f, 435f, 0.25f, 0.18f, 0.38f, 0.18f)
+
+        // 2. Main Circuit Curbs, Bridge Decks, Tunnel Vaults, Guardrails & Zone Props
         for (i in 0 until count) {
             val s0 = samples[i]
             val s1 = samples[(i + 1) % count]
@@ -1167,8 +1227,11 @@ object MeshBuilder {
             val isTunnel = s0.zone == WorldZone.TUNNEL
             val isHighway = s0.zone == WorldZone.HIGHWAY
             val isMountain = s0.zone == WorldZone.MOUNTAIN
+            val isForest = s0.zone == WorldZone.FOREST_AREA
+            val isDesert = s0.zone == WorldZone.DESERT_AREA
+            val isBeach = s0.zone == WorldZone.BEACH_CITY
 
-            // Bridge solid underside concrete deck + deep structural piers into water
+            // Bridge solid underside concrete deck + deep structural piers into ocean/lake
             if (isBridge) {
                 val deckL0 = s0.position - s0.right * (bo0 + 1.2f) + Vec3(0f, -0.85f, 0f)
                 val deckR0 = s0.position + s0.right * (bo0 + 1.2f) + Vec3(0f, -0.85f, 0f)
@@ -1184,7 +1247,7 @@ object MeshBuilder {
                 acc.addQuad(topR0, deckR0, deckR1, topR1, 0.34f, 0.36f, 0.40f, 24f, MAT_STATIC)
 
                 if (i % 6 == 0) {
-                    val pierH = (s0.position.y + 5.2f).coerceAtLeast(8f)
+                    val pierH = (s0.position.y + 5.6f).coerceAtLeast(8f)
                     val pierY = s0.position.y - pierH * 0.5f - 0.8f
                     val pLeft = s0.position - s0.right * (hw0 * 0.68f)
                     val pRight = s0.position + s0.right * (hw0 * 0.68f)
@@ -1193,7 +1256,7 @@ object MeshBuilder {
                 }
             }
 
-            // Curved Mountain Rock & Concrete Tunnel Vault (generous 8.8m vertical clearance!)
+            // Curved Mountain Rock & Concrete Tunnel Vault
             if (isTunnel) {
                 val archSegs = 6
                 val archHeight = 8.8f
@@ -1209,23 +1272,21 @@ object MeshBuilder {
                     val shade = 0.24f + (a % 2) * 0.04f
                     acc.addQuad(p01, p00, p10, p11, shade, shade + 0.01f, shade + 0.03f, 22f, MAT_STATIC)
                 }
-                // Warm overhead tunnel ceiling lights every 3 samples
                 if (i % 3 == 0) {
                     val lightPos = s0.position + Vec3(0f, archHeight - 0.35f, 0f)
                     acc.addOrientedBox(lightPos, s0.forward, s0.right, 2.4f, 0.20f, 1.4f, 1.0f, 0.88f, 0.62f, 60f, MAT_NEON)
                 }
-                // Stone & concrete tunnel entrance/exit portals + overlying mountain rock ridge
-                if (i == 202 || i == 229) {
+                if (i == 159 || i == 179) {
                     val portalPos = s0.position + Vec3(0f, archHeight * 0.55f + 1.8f, 0f)
                     acc.addOrientedBox(portalPos, s0.forward, s0.right, (archWidth0 + 4f) * 2f, 4.2f, 3.2f, 0.36f, 0.35f, 0.33f, 16f, MAT_STATIC)
                     acc.addOrientedBox(s0.position + Vec3(0f, archHeight + 0.2f, 0f), s0.forward, s0.right, archWidth0 * 1.4f, 0.45f, 3.3f, 1.0f, 0.72f, 0.14f, 60f, MAT_NEON)
                 }
                 if (i % 5 == 0) {
-                    addMountainPeak(acc, s0.position + Vec3(0f, 7.6f, 0f), 26f, 32f, seed = i * 19, snowCap = false)
+                    addMountainPeak(acc, s0.position + Vec3(0f, 7.6f, 0f), 26f, 32f, seed = i * 19, snowCap = true)
                 }
             }
 
-            // Curbs, Shoulders & Guardrails / Construction Barriers
+            // Curbs, Shoulders & Zone-Themed Guardrails
             for (side in listOf(-1f, 1f)) {
                 if (track.isMainBarrierOpenAt(i, side)) continue
 
@@ -1233,16 +1294,16 @@ object MeshBuilder {
                 val curbIn1 = s1.position + s1.right * (side * hw1) + Vec3(0f, 0.02f, 0f)
                 val curbTop0 = s0.position + s0.right * (side * (hw0 + 0.38f)) + Vec3(0f, 0.18f, 0f)
                 val curbTop1 = s1.position + s1.right * (side * (hw1 + 0.38f)) + Vec3(0f, 0.18f, 0f)
-                val shoulderW = if (isBridge) 1.0f else 6.8f
+                val shoulderW = if (isBridge) 1.0f else 5.8f
                 val sidewalkOut0 = s0.position + s0.right * (side * (bo0 + shoulderW)) + Vec3(0f, 0.18f, 0f)
                 val sidewalkOut1 = s1.position + s1.right * (side * (bo1 + shoulderW)) + Vec3(0f, 0.18f, 0f)
                 val dropOut0 = Vec3(sidewalkOut0.x, s0.position.y - 3.8f, sidewalkOut0.z)
                 val dropOut1 = Vec3(sidewalkOut1.x, s1.position.y - 3.8f, sidewalkOut1.z)
 
-                val isSharp = abs(s0.curvature) > 0.18f
-                val curbR = if (isSharp && i % 2 == 0) 0.88f else 0.48f
-                val curbG = if (isSharp && i % 2 == 0) 0.16f else 0.50f
-                val curbB = if (isSharp && i % 2 == 0) 0.20f else 0.54f
+                val isSharp = abs(s0.curvature) > 0.18f || s0.zone == WorldZone.RACING_TRACK
+                val curbR = if (isSharp && i % 2 == 0) 0.90f else if (s0.zone == WorldZone.RACING_TRACK) 0.94f else 0.48f
+                val curbG = if (isSharp && i % 2 == 0) 0.14f else if (s0.zone == WorldZone.RACING_TRACK) 0.94f else 0.50f
+                val curbB = if (isSharp && i % 2 == 0) 0.18f else if (s0.zone == WorldZone.RACING_TRACK) 0.96f else 0.54f
 
                 if (side > 0f) {
                     acc.addQuad(curbIn0, curbTop0, curbTop1, curbIn1, curbR, curbG, curbB, 18f, MAT_STATIC)
@@ -1258,17 +1319,18 @@ object MeshBuilder {
                     }
                 }
 
-                // Side Guardrail / Highway Yellow-Black Chevron Barrier
                 val bBot0 = s0.position + s0.right * (side * bo0) + Vec3(0f, 0.22f, 0f)
                 val bTop0 = s0.position + s0.right * (side * bo0) + Vec3(0f, 0.92f, 0f)
                 val bBot1 = s1.position + s1.right * (side * bo1) + Vec3(0f, 0.22f, 0f)
                 val bTop1 = s1.position + s1.right * (side * bo1) + Vec3(0f, 0.92f, 0f)
 
                 val railCol = when {
-                    isHighway && i % 2 == 0 -> floatArrayOf(0.96f, 0.76f, 0.14f)
+                    isHighway && i % 2 == 0 -> floatArrayOf(0.96f, 0.72f, 0.14f)
                     isHighway -> floatArrayOf(0.16f, 0.17f, 0.20f)
+                    s0.zone == WorldZone.RACING_TRACK && i % 2 == 0 -> floatArrayOf(0.92f, 0.18f, 0.22f)
+                    s0.zone == WorldZone.RACING_TRACK -> floatArrayOf(0.92f, 0.94f, 0.96f)
+                    s0.zone == WorldZone.VALLEY_BRIDGE || s0.zone == WorldZone.COASTAL_BRIDGE -> floatArrayOf(0.18f, 0.56f, 0.88f)
                     isSharp && i % 2 == 0 -> floatArrayOf(0.88f, 0.20f, 0.24f)
-                    isBridge -> floatArrayOf(0.62f, 0.66f, 0.72f)
                     else -> floatArrayOf(0.45f, 0.48f, 0.54f)
                 }
                 if (side > 0f) {
@@ -1277,31 +1339,29 @@ object MeshBuilder {
                     acc.addQuad(bTop0, bBot0, bBot1, bTop1, railCol[0], railCol[1], railCol[2], 64f, MAT_STATIC)
                 }
 
-                if (i % 2 == 0) {
+                if (i % 3 == 0) {
                     val pBase = s0.position + s0.right * (side * (bo0 + 0.16f))
                     acc.addBox(pBase.x, pBase.y + 0.45f, pBase.z, 0.18f, 0.90f, 0.18f, 0.22f, 0.24f, 0.28f, 32f, MAT_STATIC)
                 }
             }
 
-            // Tall Suspension Bridge Pylon Towers & Diagonal Steel Stay Cables
-            if (i in listOf(84, 114, 322, 334)) {
-                val towerH = if (i < 200) 36f else 28f
+            // Suspension Bridge Pylons & Steel Stay Cables (Lake View Bridge + Twin Coastal Bridges)
+            if (i in listOf(266, 280, 458, 474, 518)) {
+                val isCoastal = i > 400
+                val towerH = if (isCoastal) 36f else 24f
                 val lTower = s0.position - s0.right * (bo0 + 0.4f)
                 val rTower = s0.position + s0.right * (bo0 + 0.4f)
-                val towerR = if (i < 200) 0.78f else 0.56f
-                val towerG = if (i < 200) 0.24f else 0.58f
-                val towerB = if (i < 200) 0.16f else 0.64f
+                val towerR = if (isCoastal) 0.18f else 0.78f
+                val towerG = if (isCoastal) 0.52f else 0.24f
+                val towerB = if (isCoastal) 0.88f else 0.18f
                 acc.addBox(lTower.x, lTower.y + towerH * 0.5f - 3f, lTower.z, 1.8f, towerH + 6f, 1.8f, towerR, towerG, towerB, 55f, MAT_CHROME)
                 acc.addBox(rTower.x, rTower.y + towerH * 0.5f - 3f, rTower.z, 1.8f, towerH + 6f, 1.8f, towerR, towerG, towerB, 55f, MAT_CHROME)
-                // Cross-beams near top & mid pylon
                 acc.addOrientedBox(s0.position + Vec3(0f, towerH - 3f, 0f), s0.forward, s0.right, (bo0 + 1f) * 2f, 1.6f, 1.6f, towerR, towerG, towerB, 55f, MAT_CHROME)
                 acc.addOrientedBox(s0.position + Vec3(0f, towerH * 0.58f, 0f), s0.forward, s0.right, (bo0 + 0.6f) * 2f, 1.2f, 1.3f, towerR, towerG, towerB, 55f, MAT_CHROME)
-                // Red aviation beacon lights atop towers
                 acc.addBox(lTower.x, lTower.y + towerH + 0.5f, lTower.z, 0.6f, 0.6f, 0.6f, 1f, 0.18f, 0.14f, 60f, MAT_NEON)
                 acc.addBox(rTower.x, rTower.y + towerH + 0.5f, rTower.z, 0.6f, 0.6f, 0.6f, 1f, 0.18f, 0.14f, 60f, MAT_NEON)
 
-                // Fan of Diagonal Steel Stay Cables anchored along bridge deck ahead & behind
-                for (cOff in listOf(-6, -4, -2, 2, 4, 6)) {
+                for (cOff in listOf(-5, -3, 3, 5)) {
                     val anchorIdx = (i + cOff + count) % count
                     val aSample = samples[anchorIdx]
                     val aBo = track.barrierOffsetAt(aSample)
@@ -1317,15 +1377,14 @@ object MeshBuilder {
                 }
             }
 
-            // Overhead Green Highway Gantries ("SPEED LIMIT 120" / "DOWNTOWN RACE")
-            if (i in listOf(128, 152, 184)) {
+            // Overhead Green Highway Gantries
+            if (i in listOf(30, 566, 586)) {
                 val glPillar = s0.position - s0.right * (bo0 + 0.7f)
                 val grPillar = s0.position + s0.right * (bo0 + 0.7f)
                 acc.addBox(glPillar.x, glPillar.y + 3.8f, glPillar.z, 0.55f, 7.6f, 0.55f, 0.68f, 0.72f, 0.76f, 70f, MAT_CHROME)
                 acc.addBox(grPillar.x, grPillar.y + 3.8f, grPillar.z, 0.55f, 7.6f, 0.55f, 0.68f, 0.72f, 0.76f, 70f, MAT_CHROME)
                 val beamPos = s0.position + Vec3(0f, 7.4f, 0f)
                 acc.addOrientedBox(beamPos, s0.forward, s0.right, (bo0 + 0.9f) * 2f, 0.45f, 0.50f, 0.65f, 0.70f, 0.75f, 70f, MAT_CHROME)
-                // Green Highway Sign Boards + bright white direction trim
                 val signLeft = beamPos - s0.right * 4.8f
                 val signRight = beamPos + s0.right * 4.8f
                 acc.addOrientedBox(signLeft, s0.forward, s0.right, 6.2f, 2.3f, 0.24f, 0.06f, 0.48f, 0.24f, 36f, MAT_STATIC)
@@ -1334,8 +1393,8 @@ object MeshBuilder {
                 acc.addOrientedBox(signRight + Vec3(0f, 0.3f, 0f) - s0.forward * 0.14f, s0.forward, s0.right, 4.4f, 0.34f, 0.06f, 0.96f, 0.98f, 1.0f, 60f, MAT_NEON)
             }
 
-            // Cantilevered 3-Bulb Traffic Signals at City Intersections
-            if (s0.zone == WorldZone.CITY && i in listOf(18, 44, 356)) {
+            // Cantilevered Traffic Signals in Main City & Port City
+            if (i in listOf(18, 42, 430, 606)) {
                 for (side in listOf(-1f, 1f)) {
                     val pBase = s0.position + s0.right * (side * (bo0 + 0.9f))
                     acc.addBox(pBase.x, pBase.y + 3.2f, pBase.z, 0.26f, 6.4f, 0.26f, 0.20f, 0.22f, 0.25f, 48f, MAT_CHROME)
@@ -1350,11 +1409,11 @@ object MeshBuilder {
                 }
             }
 
-            // Streetlights across City, Bridges & Highway
-            if (!isTunnel && !isMountain && i % 6 == 0) {
+            // Streetlights across City, Bridges, Highway & Port
+            if (!isTunnel && !isMountain && !isDesert && i % 8 == 0) {
                 for (side in listOf(-1f, 1f)) {
                     if (track.isMainBarrierOpenAt(i, side)) continue
-                    if (!isBridge && (i / 6 + (if (side > 0) 0 else 1)) % 2 != 0) continue
+                    if (!isBridge && (i / 8 + (if (side > 0) 0 else 1)) % 2 != 0) continue
                     val poleBase = s0.position + s0.right * (side * (bo0 + 0.95f))
                     val poleH = if (isBridge) 5.8f else 7.0f
                     acc.addBox(poleBase.x, poleBase.y + poleH * 0.5f, poleBase.z, 0.20f, poleH, 0.20f, 0.22f, 0.24f, 0.28f, 48f, MAT_STATIC)
@@ -1365,45 +1424,47 @@ object MeshBuilder {
                 }
             }
 
-            // Boulevard Oak/Palm Trees & Alpine Pine Forests
-            if (!isTunnel && !isBridge && i % 4 == 0) {
+            // Biome Vegetation: Forest Pines, Desert Cacti, Beach Palms & City Park Oaks
+            if (!isTunnel && !isBridge && s0.zone != WorldZone.AIRPORT && s0.zone != WorldZone.MILITARY_BASE && i % 5 == 0) {
                 for (treeSide in listOf(-1f, 1f)) {
                     if (track.isMainBarrierOpenAt(i, treeSide)) continue
-                    if (isCityOrHighwaySparse(s0.zone, i, treeSide)) continue
-                    val offsetDist = bo0 + 3.4f + ((i * 7 + if (treeSide > 0) 3 else 1) % 6)
+                    if (s0.zone == WorldZone.CITY && i % 10 != 0) continue
+                    val offsetDist = bo0 + 4.0f + ((i * 7 + if (treeSide > 0) 3 else 1) % 7)
                     val tPos = s0.position + s0.right * (treeSide * offsetDist)
-                    val nearProj = track.projectPoint(tPos.x, tPos.z)
-                    val nearSc = track.projectShortcut(tPos.x, tPos.z)
-                    val nearConn = track.projectConnector(tPos.x, tPos.z)
-                    if (nearProj.distanceSquared > (track.barrierOffsetAt(nearProj.sample) + 2.2f) * (track.barrierOffsetAt(nearProj.sample) + 2.2f) &&
-                        nearSc.distanceSquared > (track.shortcutBarrierOffset + 2.2f) * (track.shortcutBarrierOffset + 2.2f) &&
-                        nearConn.distanceSquared > (track.connectorBarrierOffset + 2.2f) * (track.connectorBarrierOffset + 2.2f)
-                    ) {
-                        val baseY = tPos.y + 0.10f
-                        if (isMountain || (isHighway && i > 170)) {
-                            // Tall layered Alpine Evergreen Pine Tree
-                            acc.addBox(tPos.x, baseY + 1.8f, tPos.z, 0.45f, 3.6f, 0.45f, 0.28f, 0.18f, 0.12f, 8f, MAT_STATIC)
-                            addPyramidCone(acc, Vec3(tPos.x, baseY + 2.6f, tPos.z), 2.3f, 4.0f, 0.08f, 0.30f, 0.14f)
-                            addPyramidCone(acc, Vec3(tPos.x, baseY + 4.8f, tPos.z), 1.8f, 3.6f, 0.10f, 0.35f, 0.16f)
-                            addPyramidCone(acc, Vec3(tPos.x, baseY + 6.8f, tPos.z), 1.2f, 2.8f, 0.12f, 0.40f, 0.19f)
-                        } else if (isHighway && i % 8 == 0) {
-                            // Coastal Palm Tree along sun-drenched highway
-                            acc.addBox(tPos.x, baseY + 3.5f, tPos.z, 0.40f, 7.0f, 0.40f, 0.42f, 0.30f, 0.20f, 8f, MAT_STATIC)
-                            addPyramidCone(acc, Vec3(tPos.x, baseY + 6.6f, tPos.z), 2.8f, 1.5f, 0.14f, 0.46f, 0.16f)
-                        } else {
-                            // City Oak Tree in planter
-                            acc.addBox(tPos.x, baseY + 0.22f, tPos.z, 1.5f, 0.45f, 1.5f, 0.45f, 0.47f, 0.50f, 16f, MAT_STATIC)
-                            acc.addBox(tPos.x, baseY + 1.5f, tPos.z, 0.36f, 2.5f, 0.36f, 0.30f, 0.20f, 0.14f, 8f, MAT_STATIC)
-                            addPyramidCone(acc, Vec3(tPos.x, baseY + 2.5f, tPos.z), 1.85f, 3.2f, 0.12f, 0.38f, 0.18f)
+                    if (isClearOfAllRoads(tPos.x, tPos.z, 2.4f)) {
+                        val baseY = tPos.y + 0.08f
+                        when {
+                            isForest || isMountain || s0.zone == WorldZone.HILL_AREA -> {
+                                acc.addBox(tPos.x, baseY + 1.8f, tPos.z, 0.45f, 3.6f, 0.45f, 0.28f, 0.18f, 0.12f, 8f, MAT_STATIC)
+                                addPyramidCone(acc, Vec3(tPos.x, baseY + 2.6f, tPos.z), 2.3f, 4.0f, 0.08f, 0.32f, 0.14f)
+                                addPyramidCone(acc, Vec3(tPos.x, baseY + 4.8f, tPos.z), 1.8f, 3.6f, 0.10f, 0.37f, 0.16f)
+                                addPyramidCone(acc, Vec3(tPos.x, baseY + 6.8f, tPos.z), 1.2f, 2.8f, 0.12f, 0.42f, 0.19f)
+                            }
+                            isDesert -> {
+                                // Tall Saguaro Cactus
+                                acc.addBox(tPos.x, baseY + 2.0f, tPos.z, 0.52f, 4.0f, 0.52f, 0.14f, 0.48f, 0.20f, 12f, MAT_STATIC)
+                                acc.addBox(tPos.x + 0.72f, baseY + 2.2f, tPos.z, 0.95f, 0.36f, 0.36f, 0.14f, 0.48f, 0.20f, 12f, MAT_STATIC)
+                                acc.addBox(tPos.x + 1.05f, baseY + 2.9f, tPos.z, 0.36f, 1.4f, 0.36f, 0.14f, 0.48f, 0.20f, 12f, MAT_STATIC)
+                            }
+                            isBeach || isHighway -> {
+                                // Coastal Palm Tree
+                                acc.addBox(tPos.x, baseY + 3.4f, tPos.z, 0.40f, 6.8f, 0.40f, 0.44f, 0.32f, 0.20f, 8f, MAT_STATIC)
+                                addPyramidCone(acc, Vec3(tPos.x, baseY + 6.5f, tPos.z), 3.0f, 1.6f, 0.14f, 0.48f, 0.16f)
+                            }
+                            else -> {
+                                acc.addBox(tPos.x, baseY + 0.22f, tPos.z, 1.5f, 0.45f, 1.5f, 0.45f, 0.47f, 0.50f, 16f, MAT_STATIC)
+                                acc.addBox(tPos.x, baseY + 1.5f, tPos.z, 0.36f, 2.5f, 0.36f, 0.30f, 0.20f, 0.14f, 8f, MAT_STATIC)
+                                addPyramidCone(acc, Vec3(tPos.x, baseY + 2.5f, tPos.z), 1.85f, 3.2f, 0.12f, 0.38f, 0.18f)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2B. Shortcut & Highway Cross-Connector Curbs, Guardrails & Portals
-        addBranchSideGeometry(acc, track.shortcutSamples, track.shortcutHalfWidth, track.shortcutBarrierOffset, isCyan = true)
-        addBranchSideGeometry(acc, track.connectorSamples, track.connectorHalfWidth, track.connectorBarrierOffset, isCyan = false)
+        // 2B. Shortcut & Elevated Grand East-West Highway Viaduct
+        addBranchSideGeometry(acc, track.shortcutSamples, track.shortcutHalfWidth, track.shortcutBarrierOffset, isCyan = true, addBridgePiers = false)
+        addBranchSideGeometry(acc, track.connectorSamples, track.connectorHalfWidth, track.connectorBarrierOffset, isCyan = false, addBridgePiers = true)
 
         // 2C. 3D High-Launch Jump Ramps
         for (ramp in track.jumpRamps) {
@@ -1444,7 +1505,7 @@ object MeshBuilder {
             }
         }
 
-        // 3. Roadside City Skyscrapers, Residential Houses, Shops & Gas Stations
+        // 3. Collision-Safe Landmarks Placement Helper
         val buildingPalettes = listOf(
             floatArrayOf(0.24f, 0.29f, 0.36f),
             floatArrayOf(0.38f, 0.34f, 0.31f),
@@ -1460,15 +1521,7 @@ object MeshBuilder {
         val placedBuildings = ArrayList<Triple<Float, Float, Float>>()
 
         fun canPlaceStructure(bx: Float, bz: Float, halfDiag: Float): Boolean {
-            val proj = track.projectPoint(bx, bz)
-            val safeClearance = track.barrierOffsetAt(proj.sample) + halfDiag + 4.0f
-            if (proj.distanceSquared < safeClearance * safeClearance) return false
-            val scProj = track.projectShortcut(bx, bz)
-            val scClr = track.shortcutBarrierOffset + halfDiag + 3.5f
-            if (scProj.distanceSquared < scClr * scClr) return false
-            val connProj = track.projectConnector(bx, bz)
-            val connClr = track.connectorBarrierOffset + halfDiag + 3.5f
-            if (connProj.distanceSquared < connClr * connClr) return false
+            if (!isClearOfAllRoads(bx, bz, halfDiag + 4.0f)) return false
             for ((ox, oz, oRad) in placedBuildings) {
                 val dx = bx - ox
                 val dz = bz - oz
@@ -1479,147 +1532,194 @@ object MeshBuilder {
             return true
         }
 
-        // Gas Station & Convenience Shop near Highway / City Boulevard
-        for (gsIdx in listOf(36, 134, 368)) {
-            val gsSample = samples[gsIdx]
-            val side = if (gsIdx == 134) 1f else -1f
+        // 3A. Main City Hero Landmarks: Central Crystal Spire, Hospital (Red Cross), Hotel, Garage & Fuel Stations
+        if (canPlaceStructure(-52f, -68f, 16f)) {
+            // Iconic Central Crystal-Blue Spire Skyscraper (from Map Center)
+            acc.addBox(-52f, 28f, -68f, 20f, 56f, 20f, 0.22f, 0.42f, 0.62f, 95f, MAT_BUILDING)
+            acc.addBox(-52f, 68f, -68f, 13f, 28f, 13f, 0.28f, 0.56f, 0.82f, 110f, MAT_BUILDING)
+            acc.addBox(-52f, 92f, -68f, 1.4f, 22f, 1.4f, 0.82f, 0.86f, 0.92f, 120f, MAT_CHROME)
+            acc.addBox(-52f, 103.5f, -68f, 1.8f, 1.8f, 1.8f, 0.08f, 0.88f, 1.0f, 60f, MAT_NEON)
+        }
+        if (canPlaceStructure(-42f, 45f, 13f)) {
+            // Central City Hospital with glowing Red Cross Emblem
+            acc.addBox(-42f, 9f, 45f, 18f, 18f, 14f, 0.88f, 0.90f, 0.94f, 50f, MAT_BUILDING)
+            acc.addBox(-32.8f, 13.5f, 45f, 0.4f, 4.4f, 1.4f, 0.95f, 0.12f, 0.16f, 60f, MAT_NEON)
+            acc.addBox(-32.8f, 13.5f, 45f, 0.4f, 1.4f, 4.4f, 0.95f, 0.12f, 0.16f, 60f, MAT_NEON)
+        }
+
+        // Fuel Stations & Convenience Shops (Main City & Highway)
+        for (gsIdx in listOf(36, 574)) {
+            val gsSample = samples[gsIdx % count]
+            val side = -1f
             val dist = track.barrierOffsetAt(gsSample) + 12.5f
             val gPos = gsSample.position + gsSample.right * (side * dist)
             if (canPlaceStructure(gPos.x, gPos.z, 11f)) {
                 val baseY = gsSample.position.y - 0.1f
-                // Red-canopy Fuel Station Roof & Pillars
                 acc.addOrientedBox(Vec3(gPos.x, baseY + 4.4f, gPos.z), gsSample.forward, gsSample.right, 10.5f, 0.75f, 13.5f, 0.86f, 0.14f, 0.16f, 55f, MAT_STATIC)
                 acc.addOrientedBox(Vec3(gPos.x, baseY + 4.4f, gPos.z) - gsSample.right * (side * 5.2f), gsSample.forward, gsSample.right, 0.35f, 0.38f, 13.2f, 1.0f, 0.92f, 0.35f, 60f, MAT_NEON)
                 for (pz in listOf(-4.2f, 4.2f)) {
                     val p = Vec3(gPos.x, baseY + 2.1f, gPos.z) + gsSample.forward * pz
                     acc.addBox(p.x, p.y, p.z, 0.55f, 4.2f, 0.55f, 0.85f, 0.87f, 0.90f, 64f, MAT_CHROME)
-                    // Fuel pump islands
                     val pump = Vec3(gPos.x, baseY + 0.95f, gPos.z) + gsSample.forward * (pz * 0.45f)
                     acc.addBox(pump.x, pump.y, pump.z, 1.1f, 1.9f, 0.8f, 0.20f, 0.52f, 0.88f, 48f, MAT_STATIC)
                 }
-                // Mini-Mart Shop behind pumps
                 val shopPos = gPos + gsSample.right * (side * 6.5f)
                 acc.addOrientedBox(Vec3(shopPos.x, baseY + 2.4f, shopPos.z), gsSample.forward, gsSample.right, 6.2f, 4.8f, 12.0f, 0.86f, 0.82f, 0.76f, 40f, MAT_BUILDING)
             }
         }
 
-        // Downtown Skyscrapers, Suburb Houses & Shops along City & West Highway
-        for (i in 0 until count step 4) {
-            val s = samples[i]
-            if (s.zone == WorldZone.COASTAL_BRIDGE || s.zone == WorldZone.VALLEY_BRIDGE ||
-                s.zone == WorldZone.TUNNEL || s.zone == WorldZone.MOUNTAIN
-            ) continue
-
-            for (side in listOf(-1f, 1f)) {
-                // Keep East Ocean vista clear on outer side of Coastal Highway (side = -1f)
-                if (s.zone == WorldZone.HIGHWAY && side < 0f) continue
-                val seed = i * 31 + if (side > 0) 7 else 19
-                val boLocal = track.barrierOffsetAt(s)
-                val isSuburbOrShop = (i > 340 || (s.zone == WorldZone.HIGHWAY && i % 8 == 0))
-
-                if (isSuburbOrShop) {
-                    // Charming Pitched-Roof House or Roadside Shop
-                    val bw = 9.5f + (abs(seed * 5) % 4)
-                    val bd = 9.5f + (abs(seed * 7) % 4)
-                    val bh = 5.2f + (abs(seed) % 3) * 1.4f
-                    val distFromRoad = boLocal + 6.5f + bd * 0.5f
-                    val bPos = s.position + s.right * (side * distFromRoad)
-                    val hd = sqrt(bw * bw + bd * bd) * 0.5f
-                    if (canPlaceStructure(bPos.x, bPos.z, hd)) {
-                        val by = s.position.y - 0.1f
-                        val wallR = 0.72f + (abs(seed) % 3) * 0.08f
-                        val wallG = 0.66f + (abs(seed * 3) % 3) * 0.07f
-                        val wallB = 0.58f + (abs(seed * 5) % 3) * 0.08f
-                        acc.addOrientedBox(Vec3(bPos.x, by + bh * 0.5f, bPos.z), s.forward, s.right * (-side), bw, bh, bd, wallR, wallG, wallB, 28f, MAT_BUILDING)
-                        // Pitched terracotta / charcoal gable roof
-                        val roofCol = if (seed % 2 == 0) floatArrayOf(0.68f, 0.24f, 0.18f) else floatArrayOf(0.24f, 0.28f, 0.34f)
-                        addPyramidCone(acc, Vec3(bPos.x, by + bh, bPos.z), max(bw, bd) * 0.68f, 3.2f, roofCol[0], roofCol[1], roofCol[2])
-                    }
-                } else {
-                    // Modern Downtown Skyscraper
-                    val bw = 13f + (abs(seed * 7) % 8).toFloat()
-                    val bd = 13f + (abs(seed * 11) % 7).toFloat()
-                    val bh = 22f + (abs(seed * 17) % 58).toFloat()
-                    val distFromRoad = boLocal + 7.8f + bd * 0.5f + (abs(seed) % 4)
-                    val bPos = s.position + s.right * (side * distFromRoad)
-                    val hd = sqrt(bw * bw + bd * bd) * 0.5f
-                    if (canPlaceStructure(bPos.x, bPos.z, hd)) {
-                        val pal = buildingPalettes[abs(seed) % buildingPalettes.size]
-                        val by = -0.05f
-                        acc.addOrientedBox(Vec3(bPos.x, by + bh * 0.5f, bPos.z), s.forward, s.right * (-side), bw, bh, bd, pal[0], pal[1], pal[2], 64f, MAT_BUILDING)
-                        if (bh > 34f) {
-                            val topH = bh * 0.22f
-                            acc.addOrientedBox(Vec3(bPos.x, by + bh + topH * 0.5f, bPos.z), s.forward, s.right * (-side), bw * 0.70f, topH, bd * 0.70f, pal[0] * 1.08f, pal[1] * 1.08f, pal[2] * 1.08f, 72f, MAT_BUILDING)
-                            val neon = neonColors[abs(seed) % neonColors.size]
-                            acc.addBox(bPos.x, by + bh + topH + 3.0f, bPos.z, 0.45f, 6.0f, 0.45f, 0.7f, 0.75f, 0.8f, 80f, MAT_CHROME)
-                            acc.addBox(bPos.x, by + bh + topH + 6.2f, bPos.z, 0.8f, 0.8f, 0.8f, neon[0], neon[1], neon[2], 60f, MAT_NEON)
-                        }
-                        if (i % 8 == 0) {
-                            val neon = neonColors[abs(seed + 1) % neonColors.size]
-                            val signCenter = Vec3(bPos.x, by + 5.2f, bPos.z) + s.right * (side * (bd * 0.52f))
-                            acc.addOrientedBox(signCenter, s.forward, s.right * (-side), bw * 0.55f, 1.5f, 0.35f, neon[0], neon[1], neon[2], 60f, MAT_NEON)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Dense Downtown Urban Core Skyscrapers (confined cleanly to City District x in -140..135, z in -290..115)
-        var gx = -125f
+        // Main City Skyscrapers Grid
+        var gx = -115f
         var gridSeed = 101
-        while (gx <= 130f) {
-            var gz = -280f
-            while (gz <= 105f) {
+        while (gx <= 115f) {
+            var gz = -205f
+            while (gz <= 95f) {
                 gridSeed += 17
                 val jx = gx + ((gridSeed * 13) % 9 - 4).toFloat()
                 val jz = gz + ((gridSeed * 23) % 9 - 4).toFloat()
-                val bw = 15f + (abs(gridSeed * 5) % 10).toFloat()
-                val bd = 15f + (abs(gridSeed * 9) % 10).toFloat()
-                val bh = 24f + (abs(gridSeed * 19) % 66).toFloat()
+                val bw = 14f + (abs(gridSeed * 5) % 8).toFloat()
+                val bd = 14f + (abs(gridSeed * 9) % 8).toFloat()
+                val bh = 22f + (abs(gridSeed * 19) % 52).toFloat()
                 val hd = sqrt(bw * bw + bd * bd) * 0.5f
                 if (canPlaceStructure(jx, jz, hd)) {
                     val pal = buildingPalettes[abs(gridSeed) % buildingPalettes.size]
                     acc.addBox(jx, bh * 0.5f - 0.05f, jz, bw, bh, bd, pal[0], pal[1], pal[2], 64f, MAT_BUILDING)
+                    if (bh > 42f) {
+                        val neon = neonColors[abs(gridSeed) % neonColors.size]
+                        acc.addBox(jx, bh + 0.6f, jz, bw * 0.6f, 0.7f, bd * 0.6f, neon[0], neon[1], neon[2], 60f, MAT_NEON)
+                    }
                 }
-                gz += 36f
+                gz += 38f
             }
-            gx += 36f
+            gx += 38f
         }
 
-        // 4. Sculpted 3D Alpine Mountains, Green Hills, Snow-Capped Peaks & Waterfall Cliffs
-        for (i in 210 until 322 step 7) {
+        // 3B. Military Base (NE: Hangars, Radar Tower, Parked Fighter Jets)
+        val milBaseCenter = Vec3(665f, 3.0f, -295f)
+        if (canPlaceStructure(milBaseCenter.x, milBaseCenter.z, 18f)) {
+            // Arched Military Hangar
+            acc.addBox(milBaseCenter.x + 12f, 7.5f, milBaseCenter.z, 22f, 11f, 28f, 0.36f, 0.38f, 0.34f, 24f, MAT_STATIC)
+            acc.addBox(milBaseCenter.x + 28f, 15f, milBaseCenter.z - 22f, 6f, 24f, 6f, 0.42f, 0.44f, 0.40f, 36f, MAT_BUILDING)
+            acc.addBox(milBaseCenter.x + 28f, 28f, milBaseCenter.z - 22f, 4.5f, 1.4f, 4.5f, 0.85f, 0.88f, 0.92f, 80f, MAT_CHROME)
+        }
+        // Parked 3D Fighter Jets on Military Tarmac
+        for (jetOff in listOf(-260f, -320f)) {
+            val jx = 610f
+            val jz = jetOff
+            if (canPlaceStructure(jx, jz, 8f)) {
+                acc.addBox(jx, 4.3f, jz, 1.8f, 1.5f, 11.5f, 0.48f, 0.52f, 0.56f, 70f, MAT_CHROME)
+                acc.addBox(jx, 4.2f, jz - 0.6f, 8.8f, 0.35f, 3.2f, 0.45f, 0.48f, 0.52f, 70f, MAT_CHROME)
+                acc.addBox(jx, 5.4f, jz - 4.2f, 0.35f, 2.4f, 2.2f, 0.42f, 0.45f, 0.48f, 70f, MAT_CHROME)
+                acc.addBox(jx, 4.9f, jz + 2.2f, 1.2f, 0.8f, 2.6f, 1f, 1f, 1f, 130f, MAT_GLASS)
+            }
+        }
+
+        // 3C. Hill Area Summit Broadcast / Radio Tower
+        val radioBase = Vec3(645f, 18.0f, -15f)
+        if (canPlaceStructure(radioBase.x, radioBase.z, 10f)) {
+            addMountainPeak(acc, Vec3(radioBase.x, -2f, radioBase.z), radius = 34f, height = 22f, seed = 91, snowCap = false, isGreenHill = true)
+            acc.addBox(radioBase.x, 26f, radioBase.z, 5.2f, 16f, 5.2f, 0.86f, 0.18f, 0.18f, 42f, MAT_STATIC)
+            acc.addBox(radioBase.x, 38f, radioBase.z, 3.2f, 10f, 3.2f, 0.94f, 0.95f, 0.96f, 42f, MAT_STATIC)
+            acc.addBox(radioBase.x, 47f, radioBase.z, 1.4f, 10f, 1.4f, 0.86f, 0.18f, 0.18f, 60f, MAT_CHROME)
+            acc.addBox(radioBase.x, 52.5f, radioBase.z, 1.6f, 1.6f, 1.6f, 1.0f, 0.14f, 0.14f, 60f, MAT_NEON)
+        }
+
+        // 3D. Airport (SE: Terminal, Tall ATC Control Tower, Wide Runway & Parked Commercial Airliners)
+        if (canPlaceStructure(685f, 255f, 14f)) {
+            // Airport Terminal + Blue Curtain Wall
+            acc.addBox(685f, 6.5f, 255f, 16f, 9.0f, 36f, 0.78f, 0.82f, 0.88f, 64f, MAT_BUILDING)
+            // Air Traffic Control Tower
+            acc.addBox(672f, 14f, 215f, 5.5f, 24f, 5.5f, 0.82f, 0.84f, 0.88f, 48f, MAT_STATIC)
+            acc.addBox(672f, 27.5f, 215f, 9.2f, 3.4f, 9.2f, 0.08f, 0.75f, 0.95f, 90f, MAT_NEON)
+        }
+        for (planeZ in listOf(225f, 285f)) {
+            if (canPlaceStructure(585f, planeZ, 10f)) {
+                // White Commercial Airliner with Blue Tail & Swept Wings
+                acc.addBox(585f, 4.4f, planeZ, 16f, 2.8f, 3.2f, 0.94f, 0.95f, 0.98f, 80f, MAT_CHROME)
+                acc.addBox(585f, 4.2f, planeZ, 3.8f, 0.45f, 16.5f, 0.86f, 0.88f, 0.92f, 80f, MAT_CHROME)
+                acc.addBox(578f, 7.0f, planeZ, 2.8f, 3.8f, 0.45f, 0.12f, 0.48f, 0.90f, 60f, MAT_STATIC)
+            }
+        }
+
+        // 3E. Racing Track Stadium Grandstands (SE Oval)
+        for (gsPos in listOf(Vec3(385f, 2.2f, 368f), Vec3(385f, 2.2f, 280f))) {
+            if (canPlaceStructure(gsPos.x, gsPos.z, 18f)) {
+                acc.addBox(gsPos.x, 4.0f, gsPos.z, 46f, 4.2f, 12f, 0.34f, 0.36f, 0.42f, 24f, MAT_STATIC)
+                acc.addBox(gsPos.x, 7.0f, gsPos.z, 44f, 2.8f, 7f, 0.88f, 0.20f, 0.24f, 24f, MAT_STATIC)
+                acc.addBox(gsPos.x, 9.5f, gsPos.z, 46f, 0.8f, 13f, 0.88f, 0.90f, 0.94f, 60f, MAT_CHROME)
+            }
+        }
+
+        // 3F. Port City Harbor: Gantry Cranes, Stacked Containers & Moored Cargo Ship
+        for (craneX in listOf(-60f, 20f, 105f)) {
+            if (canPlaceStructure(craneX, 342f, 9f)) {
+                acc.addBox(craneX, 11f, 342f, 2.2f, 22f, 6.5f, 0.92f, 0.34f, 0.14f, 48f, MAT_STATIC)
+                acc.addBox(craneX, 20.5f, 350f, 2.0f, 1.8f, 24f, 0.92f, 0.34f, 0.14f, 48f, MAT_STATIC)
+            }
+            if (canPlaceStructure(craneX + 16f, 272f, 8f)) {
+                acc.addBox(craneX + 16f, 4.0f, 272f, 9f, 3.6f, 3.6f, 0.14f, 0.48f, 0.82f, 28f, MAT_STATIC)
+                acc.addBox(craneX + 16f, 7.6f, 272f, 9f, 3.6f, 3.6f, 0.88f, 0.22f, 0.18f, 28f, MAT_STATIC)
+            }
+        }
+        // Giant 3D Moored Cargo Container Ship in Port Harbor Ocean
+        acc.addBox(35f, -0.4f, 392f, 52f, 4.2f, 12f, 0.68f, 0.16f, 0.16f, 32f, MAT_STATIC)
+        acc.addBox(18f, 3.8f, 392f, 10f, 5.2f, 10f, 0.94f, 0.95f, 0.96f, 40f, MAT_BUILDING)
+        acc.addBox(42f, 3.0f, 392f, 24f, 3.2f, 8.8f, 0.18f, 0.56f, 0.82f, 28f, MAT_STATIC)
+
+        // 3G. Lighthouse Point Beacon Tower (SW Cliff Peninsula)
+        val lhPos = Vec3(-565f, 6.8f, 355f)
+        if (canPlaceStructure(lhPos.x, lhPos.z, 10f)) {
+            acc.addBox(lhPos.x, 10.5f, lhPos.z, 5.2f, 7.5f, 5.2f, 0.94f, 0.95f, 0.96f, 32f, MAT_STATIC)
+            acc.addBox(lhPos.x, 17.5f, lhPos.z, 4.4f, 6.5f, 4.4f, 0.88f, 0.16f, 0.18f, 32f, MAT_STATIC)
+            acc.addBox(lhPos.x, 23.5f, lhPos.z, 3.6f, 5.5f, 3.6f, 0.94f, 0.95f, 0.96f, 32f, MAT_STATIC)
+            acc.addBox(lhPos.x, 28.0f, lhPos.z, 3.8f, 3.2f, 3.8f, 1.0f, 0.92f, 0.45f, 80f, MAT_NEON)
+            addPyramidCone(acc, Vec3(lhPos.x, 29.6f, lhPos.z), 3.0f, 2.8f, 0.86f, 0.16f, 0.18f)
+        }
+
+        // 3H. Beach City Pier, Beachfront Hotel & Ferris Wheel (West Coast)
+        val fwCenter = Vec3(-415f, 15.0f, 115f)
+        acc.addBox(-392f, -0.5f, 115f, 46f, 1.2f, 9f, 0.52f, 0.36f, 0.22f, 16f, MAT_STATIC)
+        acc.addBox(fwCenter.x, 7.5f, fwCenter.z, 1.4f, 16f, 3.2f, 0.86f, 0.88f, 0.92f, 64f, MAT_CHROME)
+        for (spoke in 0 until 8) {
+            val ang = spoke * (PI.toFloat() / 4f)
+            val gxPos = fwCenter.x
+            val gyPos = fwCenter.y + sin(ang) * 11f
+            val gzPos = fwCenter.z + cos(ang) * 11f
+            val cabCol = neonColors[spoke % neonColors.size]
+            acc.addBox(gxPos, gyPos, gzPos, 2.2f, 2.2f, 2.2f, cabCol[0], cabCol[1], cabCol[2], 60f, MAT_NEON)
+        }
+
+        // 4. Sculpted Mountains, Green Hills, Desert Mesas & Snow-Capped Alpine Range
+        for (i in 96 until 158 step 8) {
             val s = samples[i]
-            val outerPos = s.position - s.right * (36f + (i % 3) * 14f)
-            val height = 42f + ((i * 13) % 44).toFloat()
-            val radius = 28f + ((i * 7) % 18).toFloat()
-            addMountainPeak(acc, Vec3(outerPos.x, -4f, outerPos.z), radius, height + s.position.y * 0.7f, seed = i, snowCap = height > 52f)
-
-            if (i in 248..296 && i % 14 == 0) {
-                val innerPos = s.position + s.right * (34f + (i % 2) * 10f)
-                addMountainPeak(acc, Vec3(innerPos.x, -4f, innerPos.z), 24f, 34f + s.position.y * 0.65f, seed = i + 55, snowCap = false)
-            }
+            val outerPos = s.position - s.right * (42f + (i % 3) * 12f)
+            val height = 48f + ((i * 13) % 42).toFloat()
+            val radius = 32f + ((i * 7) % 16).toFloat()
+            addMountainPeak(acc, Vec3(outerPos.x, -2f, outerPos.z), radius, height + s.position.y * 0.6f, seed = i, snowCap = true)
         }
-        // Grand Snow-Capped Alpine Range framing the distant North-South mountain horizon
         val mountainBackdrops = listOf(
-            Vec3(190f, -4f, 495f) to 95f,
-            Vec3(85f, -4f, 520f) to 122f,
-            Vec3(-30f, -4f, 515f) to 114f,
-            Vec3(-145f, -4f, 485f) to 105f,
-            Vec3(-245f, -4f, 405f) to 92f,
-            Vec3(320f, -4f, 455f) to 86f,
-            Vec3(450f, -4f, 425f) to 80f,
-            Vec3(555f, -4f, 345f) to 68f,
+            Vec3(-320f, -2f, -515f) to 105f,
+            Vec3(-165f, -2f, -530f) to 128f,
+            Vec3(-25f, -2f, -535f) to 122f,
+            Vec3(120f, -2f, -505f) to 108f,
+            Vec3(250f, -2f, -475f) to 92f,
         )
         mountainBackdrops.forEachIndexed { idx, (pos, h) ->
-            addMountainPeak(acc, pos, radius = 58f + (idx % 3) * 12f, height = h, seed = idx + 300, snowCap = true)
+            addMountainPeak(acc, pos, radius = 62f + (idx % 3) * 12f, height = h, seed = idx + 300, snowCap = true)
         }
-        // Green Foothills framing inland side of Coastal Highway & Canyon Valley
+        // Desert Red-Sandstone Buttes & Mesas
+        val desertMesas = listOf(
+            Vec3(385f, -1f, -465f), Vec3(495f, -1f, -475f), Vec3(445f, -1f, -330f),
+        )
+        desertMesas.forEachIndexed { idx, pos ->
+            addMountainPeak(acc, pos, radius = 32f, height = 28f + idx * 6f, seed = idx + 500, snowCap = false, isDesertMesa = true)
+        }
+        // Green Foothills around Forest, Lake View & Hill Area
         val greenHills = listOf(
-            Vec3(520f, -2f, -45f), Vec3(515f, -2f, 55f), Vec3(495f, -2f, 155f),
-            Vec3(335f, -2f, 20f), Vec3(175f, -2f, 210f), Vec3(-40f, -2f, 235f),
+            Vec3(-335f, -2f, -195f), Vec3(585f, -2f, 25f), Vec3(535f, -2f, 75f), Vec3(245f, -2f, -245f),
         )
         greenHills.forEachIndexed { idx, pos ->
-            addMountainPeak(acc, pos, radius = 36f, height = 22f + (idx % 3) * 7f, seed = idx + 700, snowCap = false, isGreenHill = true)
+            addMountainPeak(acc, pos, radius = 36f, height = 24f + (idx % 3) * 7f, seed = idx + 700, snowCap = false, isGreenHill = true)
         }
 
         // 5. Downtown Glass & Steel Pedestrian Skybridge Overpass at Start/Finish (sample 0)
@@ -1637,13 +1737,7 @@ object MeshBuilder {
         acc.addOrientedBox(spanCenter + Vec3(0f, 0.1f, 0f) + start.forward * 1.35f, start.forward, start.right, 14f, 0.45f, 0.15f, 1.0f, 0.18f, 0.30f, 60f, MAT_NEON)
         acc.addOrientedBox(spanCenter + Vec3(0f, 0.1f, 0f) - start.forward * 1.35f, start.forward, start.right, 14f, 0.45f, 0.15f, 0.10f, 0.85f, 1.0f, 60f, MAT_NEON)
 
-        return SurfaceMesh(acc.toFloatArray())
-    }
-
-    private fun isCityOrHighwaySparse(zone: WorldZone, idx: Int, side: Float): Boolean {
-        if (zone == WorldZone.HIGHWAY && side < 0f && idx % 8 != 0) return true
-        if (zone == WorldZone.CITY && idx % 8 != 0) return true
-        return false
+        return acc.toFloatArray()
     }
 
     private fun addBranchSideGeometry(
@@ -1652,22 +1746,28 @@ object MeshBuilder {
         hw: Float,
         bo: Float,
         isCyan: Boolean,
+        addBridgePiers: Boolean,
     ) {
-        val gR = if (isCyan) 0.15f else 0.92f
-        val gG = if (isCyan) 0.72f else 0.58f
+        val gR = if (isCyan) 0.15f else 0.96f
+        val gG = if (isCyan) 0.72f else 0.52f
         val gB = if (isCyan) 0.92f else 0.14f
         for (i in 4 until branch.size - 5) {
             val s0 = branch[i]
             val s1 = branch[i + 1]
+            if (addBridgePiers && i % 6 == 0 && s0.position.y > 4.2f) {
+                val pH = s0.position.y + 1.5f
+                val pY = s0.position.y - pH * 0.5f - 0.3f
+                acc.addBox(s0.position.x, pY, s0.position.z, 2.4f, pH, 2.4f, 0.28f, 0.30f, 0.34f, 16f, MAT_STATIC)
+            }
             for (side in listOf(-1f, 1f)) {
                 val curbIn0 = s0.position + s0.right * (side * hw) + Vec3(0f, 0.02f, 0f)
                 val curbIn1 = s1.position + s1.right * (side * hw) + Vec3(0f, 0.02f, 0f)
                 val curbTop0 = s0.position + s0.right * (side * (hw + 0.32f)) + Vec3(0f, 0.16f, 0f)
                 val curbTop1 = s1.position + s1.right * (side * (hw + 0.32f)) + Vec3(0f, 0.16f, 0f)
-                val swOut0 = s0.position + s0.right * (side * (bo + 4.0f)) + Vec3(0f, 0.16f, 0f)
-                val swOut1 = s1.position + s1.right * (side * (bo + 4.0f)) + Vec3(0f, 0.16f, 0f)
-                val drop0 = Vec3(swOut0.x, -0.25f, swOut0.z)
-                val drop1 = Vec3(swOut1.x, -0.25f, swOut1.z)
+                val swOut0 = s0.position + s0.right * (side * (bo + 2.2f)) + Vec3(0f, 0.16f, 0f)
+                val swOut1 = s1.position + s1.right * (side * (bo + 2.2f)) + Vec3(0f, 0.16f, 0f)
+                val drop0 = Vec3(swOut0.x, s0.position.y - 0.75f, swOut0.z)
+                val drop1 = Vec3(swOut1.x, s1.position.y - 0.75f, swOut1.z)
 
                 val cR = if (i % 2 == 0) gR else 0.38f
                 val cG = if (i % 2 == 0) gG else 0.42f
@@ -1683,9 +1783,9 @@ object MeshBuilder {
                 }
 
                 val bBot0 = s0.position + s0.right * (side * bo) + Vec3(0f, 0.30f, 0f)
-                val bTop0 = s0.position + s0.right * (side * bo) + Vec3(0f, 0.74f, 0f)
+                val bTop0 = s0.position + s0.right * (side * bo) + Vec3(0f, 0.78f, 0f)
                 val bBot1 = s1.position + s1.right * (side * bo) + Vec3(0f, 0.30f, 0f)
-                val bTop1 = s1.position + s1.right * (side * bo) + Vec3(0f, 0.74f, 0f)
+                val bTop1 = s1.position + s1.right * (side * bo) + Vec3(0f, 0.78f, 0f)
                 if (side > 0f) {
                     acc.addQuad(bBot0, bTop0, bTop1, bBot1, gR, gG, gB, 52f, MAT_STATIC)
                 } else {
@@ -1714,19 +1814,44 @@ object MeshBuilder {
         seed: Int,
         snowCap: Boolean,
         isGreenHill: Boolean = false,
+        isDesertMesa: Boolean = false,
     ) {
         val sides = 7
-        val snowFrac = if (snowCap) 0.68f else 1.0f
+        val snowFrac = if (snowCap) 0.65f else 1.0f
         val splitY = height * snowFrac
-        val splitR = radius * (1f - snowFrac * 0.92f)
+        val splitR = radius * (1f - snowFrac * 0.90f)
 
-        val baseR = if (isGreenHill) 0.14f else 0.22f
-        val baseG = if (isGreenHill) 0.34f else 0.28f
-        val baseB = if (isGreenHill) 0.14f else 0.17f
+        val baseR = when {
+            isDesertMesa -> 0.78f
+            isGreenHill -> 0.14f
+            else -> 0.22f
+        }
+        val baseG = when {
+            isDesertMesa -> 0.50f
+            isGreenHill -> 0.34f
+            else -> 0.28f
+        }
+        val baseB = when {
+            isDesertMesa -> 0.24f
+            isGreenHill -> 0.14f
+            else -> 0.17f
+        }
 
-        val midR = if (isGreenHill) 0.18f else 0.38f
-        val midG = if (isGreenHill) 0.42f else 0.32f
-        val midB = if (isGreenHill) 0.17f else 0.25f
+        val midR = when {
+            isDesertMesa -> 0.86f
+            isGreenHill -> 0.18f
+            else -> 0.38f
+        }
+        val midG = when {
+            isDesertMesa -> 0.58f
+            isGreenHill -> 0.42f
+            else -> 0.32f
+        }
+        val midB = when {
+            isDesertMesa -> 0.30f
+            isGreenHill -> 0.17f
+            else -> 0.25f
+        }
 
         for (k in 0 until sides) {
             val a0 = (k.toFloat() / sides) * (2f * PI.toFloat()) + (seed % 5) * 0.2f
@@ -1744,7 +1869,7 @@ object MeshBuilder {
                 val rColG = if (k % 2 == 0) baseG else midG
                 val rColB = if (k % 2 == 0) baseB else midB
                 acc.addQuad(b0, m0, m1, b1, rColR, rColG, rColB, 8f, MAT_STATIC)
-                acc.addTriangle(m0, apex, m1, 0.90f, 0.93f, 0.97f, 18f, MAT_STATIC)
+                acc.addTriangle(m0, apex, m1, 0.92f, 0.95f, 0.98f, 18f, MAT_STATIC)
             } else {
                 val apex = baseCenter + Vec3(0f, height, 0f)
                 val colR = if (k % 2 == 0) baseR else midR
@@ -1817,7 +1942,9 @@ object MeshBuilder {
     /**
      * Builds an inverted sky dome sphere centered at origin.
      */
-    fun buildSkyDomeMesh(radius: Float = 850f): SkyMesh {
+    fun buildSkyDomeMesh(radius: Float = 850f): SkyMesh = SkyMesh(buildSkyDomeData(radius))
+
+    fun buildSkyDomeData(radius: Float = 850f): FloatArray {
         val stacks = 12
         val slices = 24
         val verts = ArrayList<Float>(stacks * slices * 18)
@@ -1846,7 +1973,7 @@ object MeshBuilder {
                 push(x00, y0, z00); push(x11, y1, z11); push(x10, y0, z10)
             }
         }
-        return SkyMesh(verts.toFloatArray())
+        return verts.toFloatArray()
     }
 
     private fun addPyramidCone(

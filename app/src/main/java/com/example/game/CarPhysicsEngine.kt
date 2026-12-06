@@ -300,8 +300,8 @@ class CarPhysicsEngine(
             }
         }
 
-        // Spawn 12 realistic AI Traffic vehicles (Cars, Buses & Trucks) cruising in right traffic lanes
-        // Placed at distances >= 240m from start line so initial start-straight tests stay unobstructed
+        // Spawn 18 realistic AI Traffic vehicles (Cars, Buses & Trucks) cruising in right traffic lanes
+        // Placed at distances >= 260m from start line so initial start-straight tests stay unobstructed
         trafficVehicles.clear()
         val trafficBlueprints = listOf(
             TrafficVehicleType.SEDAN to CarPaint.PEARL,
@@ -316,9 +316,15 @@ class CarPhysicsEngine(
             TrafficVehicleType.SEDAN to CarPaint.NEON_PINK,
             TrafficVehicleType.BUS to CarPaint.CRIMSON,
             TrafficVehicleType.SEDAN to CarPaint.SOLAR_GOLD,
+            TrafficVehicleType.SEDAN to CarPaint.SAPPHIRE,
+            TrafficVehicleType.TRUCK to CarPaint.SOLAR_GOLD,
+            TrafficVehicleType.SEDAN to CarPaint.CRIMSON,
+            TrafficVehicleType.BUS to CarPaint.VENENO_GREEN,
+            TrafficVehicleType.SEDAN to CarPaint.PEARL,
+            TrafficVehicleType.TRUCK to CarPaint.OBSIDIAN,
         )
         val totalTraffic = trafficBlueprints.size
-        val usableSpan = (track.totalLength - 320f).coerceAtLeast(500f)
+        val usableSpan = (track.totalLength - 340f).coerceAtLeast(500f)
         for (k in 0 until totalTraffic) {
             val (vType, vPaint) = trafficBlueprints[k]
             val dist = (260f + (k.toFloat() / totalTraffic) * usableSpan) % track.totalLength
@@ -329,9 +335,9 @@ class CarPhysicsEngine(
                 TrafficVehicleType.SEDAN -> if (k % 2 == 0) 2.8f else 5.2f
             }.coerceAtMost(sample.halfWidth - 1.8f)
             val cruise = when (vType) {
-                TrafficVehicleType.SEDAN -> 19.5f
-                TrafficVehicleType.BUS -> 15.0f
-                TrafficVehicleType.TRUCK -> 13.8f
+                TrafficVehicleType.SEDAN -> 20.5f
+                TrafficVehicleType.BUS -> 15.5f
+                TrafficVehicleType.TRUCK -> 14.0f
             }
             val pos = sample.position + sample.right * lane
             trafficVehicles.add(
@@ -373,6 +379,41 @@ class CarPhysicsEngine(
         wallHitCooldown = 0.5f
         carHitCooldown = 0.5f
         showAlert("CAR REPAIRED 100%", 1.6f)
+    }
+
+    fun teleportToSample(sampleIdx: Int, laneOffset: Float = -2.4f) {
+        val safeIdx = sampleIdx.coerceIn(track.samples.indices)
+        val sample = track.samples[safeIdx]
+        val safeOffset = laneOffset.coerceIn(-(sample.halfWidth - 1.8f), sample.halfWidth - 1.8f)
+        val targetPos = sample.position + sample.right * safeOffset
+        posX = targetPos.x
+        posY = targetPos.y + 0.06f
+        posZ = targetPos.z
+        headingRad = atan2(sample.forward.x, sample.forward.z)
+        velX = 0f
+        velY = 0f
+        velZ = 0f
+        steerSmoothed = 0f
+        pitchDeg = 0f
+        rollDeg = 0f
+        isAirborne = false
+        isOnShortcut = false
+        wasOnShortcut = false
+        wasOnConnector = false
+        isWrongWay = false
+        if (isExploded) {
+            carHealth = 100
+            isExploded = false
+            isOnFire = false
+        }
+        trackHintIdx = safeIdx
+        lastTrackDist = sample.distance
+        currentZone = sample.zone
+        lastZone = sample.zone
+        countdownTimer = -1f
+        wallHitCooldown = 0.4f
+        carHitCooldown = 0.4f
+        showAlert("ARRIVED: ${sample.zone.displayName.uppercase()}", 1.8f)
     }
 
     fun drainExplosions(): List<Vec3> {
@@ -476,7 +517,7 @@ class CarPhysicsEngine(
             totalRaceTimeMs = totalRaceTimeMs.toLong(),
             isDrifting = isDrifting && speedMs > 10f && !isAirborne,
             isNitroActive = isNitroActive && !isExploded,
-            isWrongWay = isWrongWay && !isExploded && !raceMode.isSectorMission,
+            isWrongWay = isWrongWay && !isExploded && !raceMode.isSectorMission && raceMode != RaceMode.FREE_DRIVE,
             countdownValue = cdVal,
             raceFinished = raceFinished,
             finishPosition = finishPosition,
@@ -488,6 +529,7 @@ class CarPhysicsEngine(
             trafficMapDots = trafficDots,
             nextCheckpointMapDot = nextCpDot,
             currentZoneName = currentZone.displayName,
+            currentZone = currentZone,
             checkpointIndex = nextCheckpointIdx,
             totalCheckpoints = checkpoints.size,
         )

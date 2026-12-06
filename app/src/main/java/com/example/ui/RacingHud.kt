@@ -77,6 +77,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -87,10 +88,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.game.GameUiState
+import com.example.game.MiniMapSegment
 import com.example.model.RaceMode
 import com.example.model.SteeringMode
 import com.example.model.TelemetryState
 import com.example.model.WeatherEnvironment
+import com.example.model.WorldZone
 import com.example.ui.theme.CarbonBorder
 import com.example.ui.theme.CarbonElevated
 import com.example.ui.theme.CarbonSurface
@@ -108,8 +111,10 @@ fun RacingHud(
     uiState: GameUiState,
     telemetry: TelemetryState,
     miniMapPoints: List<Pair<Float, Float>>,
+    miniMapSegments: List<MiniMapSegment>,
     shortcutMapPoints: List<Pair<Float, Float>>,
     connectorMapPoints: List<Pair<Float, Float>>,
+    onOpenWorldMap: () -> Unit,
     onSteerLeftChanged: (Boolean) -> Unit,
     onSteerRightChanged: (Boolean) -> Unit,
     onAnalogSteerChanged: (Float) -> Unit,
@@ -228,6 +233,7 @@ fun RacingHud(
 
                 TrackMiniMap(
                     trackPoints = miniMapPoints,
+                    miniMapSegments = miniMapSegments,
                     shortcutPoints = shortcutMapPoints,
                     connectorPoints = connectorMapPoints,
                     playerX = telemetry.playerNormX,
@@ -236,7 +242,8 @@ fun RacingHud(
                     rivalDots = telemetry.rivalMapDots,
                     trafficDots = telemetry.trafficMapDots,
                     nextCheckpointDot = telemetry.nextCheckpointMapDot,
-                    modifier = Modifier.size(if (isCompactPortrait) 82.dp else 98.dp),
+                    onClick = onOpenWorldMap,
+                    modifier = Modifier.size(if (isCompactPortrait) 88.dp else 106.dp),
                 )
             }
 
@@ -923,6 +930,7 @@ private fun HudIconButton(
 @Composable
 private fun TrackMiniMap(
     trackPoints: List<Pair<Float, Float>>,
+    miniMapSegments: List<MiniMapSegment>,
     shortcutPoints: List<Pair<Float, Float>>,
     connectorPoints: List<Pair<Float, Float>>,
     playerX: Float,
@@ -931,119 +939,160 @@ private fun TrackMiniMap(
     rivalDots: List<Pair<Float, Float>>,
     trafficDots: List<Pair<Float, Float>>,
     nextCheckpointDot: Pair<Float, Float>?,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("hud_world_map_button"),
         shape = RoundedCornerShape(14.dp),
-        color = CarbonVoid.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, CarbonBorder.copy(alpha = 0.8f)),
+        color = Color(0xFF08395C).copy(alpha = 0.85f),
+        border = BorderStroke(1.2.dp, TelemetryCyan.copy(alpha = 0.65f)),
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
-        ) {
-            if (trackPoints.size < 3) return@Canvas
-            val w = size.width
-            val h = size.height
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(7.dp),
+            ) {
+                if (trackPoints.size < 3) return@Canvas
+                val w = size.width
+                val h = size.height
 
-            val path = Path()
-            trackPoints.forEachIndexed { idx, (nx, nz) ->
-                val px = nx * w
-                val py = nz * h
-                if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
-            }
-            path.close()
-
-            drawPath(
-                path = path,
-                color = Color(0xFF475569),
-                style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round),
-            )
-            drawPath(
-                path = path,
-                color = Color(0xFFCBD5E1),
-                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
-            )
-
-            // Express Mountain Shortcut route shown in cyan
-            if (shortcutPoints.size >= 2) {
-                val scPath = Path()
-                shortcutPoints.forEachIndexed { idx, (nx, nz) ->
+                // Island green mass inside the ocean frame
+                val islandPath = Path()
+                trackPoints.forEachIndexed { idx, (nx, nz) ->
                     val px = nx * w
                     val py = nz * h
-                    if (idx == 0) scPath.moveTo(px, py) else scPath.lineTo(px, py)
+                    if (idx == 0) islandPath.moveTo(px, py) else islandPath.lineTo(px, py)
                 }
-                drawPath(
-                    path = scPath,
-                    color = TelemetryCyan.copy(alpha = 0.9f),
-                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
-                )
+                islandPath.close()
+                drawPath(path = islandPath, color = Color(0xFF1D4ED8).copy(alpha = 0.14f))
+                drawPath(path = islandPath, color = Color(0xFF166534).copy(alpha = 0.55f))
+
+                // Zone-colored road segments matching the Grand Island Map Legend
+                if (miniMapSegments.isNotEmpty()) {
+                    miniMapSegments.forEach { seg ->
+                        if (seg.points.size < 2) return@forEach
+                        val p = Path()
+                        seg.points.forEachIndexed { idx, (nx, nz) ->
+                            val px = nx * w
+                            val py = nz * h
+                            if (idx == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                        }
+                        val col = when (seg.zone) {
+                            WorldZone.HIGHWAY -> Color(0xFFFB923C)
+                            WorldZone.VALLEY_BRIDGE, WorldZone.COASTAL_BRIDGE -> Color(0xFF38BDF8)
+                            WorldZone.TUNNEL -> Color(0xFF94A3B8)
+                            else -> Color(0xFFFACC15)
+                        }
+                        drawPath(
+                            path = p,
+                            color = Color(0xFF0F172A),
+                            style = Stroke(width = 3.8.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                        drawPath(
+                            path = p,
+                            color = col,
+                            style = Stroke(
+                                width = 1.7.dp.toPx(),
+                                cap = if (seg.zone == WorldZone.TUNNEL) StrokeCap.Butt else StrokeCap.Round,
+                                pathEffect = if (seg.zone == WorldZone.TUNNEL) {
+                                    PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f)
+                                } else null,
+                            ),
+                        )
+                    }
+                } else {
+                    drawPath(
+                        path = islandPath,
+                        color = Color(0xFFFACC15),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+
+                // Cross-Island Express Branches (Orange)
+                listOf(shortcutPoints, connectorPoints).forEach { branch ->
+                    if (branch.size >= 2) {
+                        val bPath = Path()
+                        branch.forEachIndexed { idx, (nx, nz) ->
+                            val px = nx * w
+                            val py = nz * h
+                            if (idx == 0) bPath.moveTo(px, py) else bPath.lineTo(px, py)
+                        }
+                        drawPath(
+                            path = bPath,
+                            color = Color(0xFFFB923C).copy(alpha = 0.9f),
+                            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
+                }
+
+                // Active Next Checkpoint Beacon
+                if (nextCheckpointDot != null) {
+                    val cx = nextCheckpointDot.first * w
+                    val cy = nextCheckpointDot.second * h
+                    drawCircle(
+                        color = TelemetryCyan.copy(alpha = 0.35f),
+                        radius = 5.5.dp.toPx(),
+                        center = Offset(cx, cy),
+                    )
+                    drawCircle(
+                        color = TelemetryCyan,
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(cx, cy),
+                    )
+                }
+
+                // AI Traffic vehicles
+                trafficDots.forEach { (tx, tz) ->
+                    drawCircle(
+                        color = Color(0xFFE2E8F0).copy(alpha = 0.78f),
+                        radius = 1.6.dp.toPx(),
+                        center = Offset(tx * w, tz * h),
+                    )
+                }
+
+                // Race Rivals
+                rivalDots.forEach { (rx, rz) ->
+                    drawCircle(
+                        color = SolarAmber,
+                        radius = 3.1.dp.toPx(),
+                        center = Offset(rx * w, rz * h),
+                    )
+                }
+
+                // Player directional chevron
+                val px = playerX * w
+                val pz = playerZ * h
+                val deg = -(playerHeadingRad * 180f / PI.toFloat()) + 180f
+                rotate(degrees = deg, pivot = Offset(px, pz)) {
+                    val arrow = Path().apply {
+                        moveTo(px, pz - 5.2.dp.toPx())
+                        lineTo(px + 3.8.dp.toPx(), pz + 3.8.dp.toPx())
+                        lineTo(px, pz + 1.8.dp.toPx())
+                        lineTo(px - 3.8.dp.toPx(), pz + 3.8.dp.toPx())
+                        close()
+                    }
+                    drawPath(path = arrow, color = RacingCrimson)
+                }
             }
 
-            // Cross-Highway Connector road shown in amber
-            if (connectorPoints.size >= 2) {
-                val connPath = Path()
-                connectorPoints.forEachIndexed { idx, (nx, nz) ->
-                    val px = nx * w
-                    val py = nz * h
-                    if (idx == 0) connPath.moveTo(px, py) else connPath.lineTo(px, py)
-                }
-                drawPath(
-                    path = connPath,
-                    color = SolarAmber.copy(alpha = 0.82f),
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
-
-            // Active Next Checkpoint Beacon
-            if (nextCheckpointDot != null) {
-                val cx = nextCheckpointDot.first * w
-                val cy = nextCheckpointDot.second * h
-                drawCircle(
-                    color = TelemetryCyan.copy(alpha = 0.35f),
-                    radius = 5.5.dp.toPx(),
-                    center = Offset(cx, cy),
-                )
-                drawCircle(
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp),
+                shape = RoundedCornerShape(4.dp),
+                color = CarbonVoid.copy(alpha = 0.84f),
+            ) {
+                Text(
+                    text = "MAP",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp, fontWeight = FontWeight.ExtraBold),
                     color = TelemetryCyan,
-                    radius = 2.8.dp.toPx(),
-                    center = Offset(cx, cy),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                 )
-            }
-
-            // AI Traffic vehicles (sedans/buses/trucks)
-            trafficDots.forEach { (tx, tz) ->
-                drawCircle(
-                    color = Color(0xFF94A3B8),
-                    radius = 2.1.dp.toPx(),
-                    center = Offset(tx * w, tz * h),
-                )
-            }
-
-            // Race Rivals
-            rivalDots.forEach { (rx, rz) ->
-                drawCircle(
-                    color = SolarAmber,
-                    radius = 3.4.dp.toPx(),
-                    center = Offset(rx * w, rz * h),
-                )
-            }
-
-            // Player directional chevron
-            val px = playerX * w
-            val pz = playerZ * h
-            val deg = -(playerHeadingRad * 180f / PI.toFloat()) + 180f
-            rotate(degrees = deg, pivot = Offset(px, pz)) {
-                val arrow = Path().apply {
-                    moveTo(px, pz - 5.5.dp.toPx())
-                    lineTo(px + 4.dp.toPx(), pz + 4.dp.toPx())
-                    lineTo(px, pz + 2.dp.toPx())
-                    lineTo(px - 4.dp.toPx(), pz + 4.dp.toPx())
-                    close()
-                }
-                drawPath(path = arrow, color = RacingCrimson)
             }
         }
     }

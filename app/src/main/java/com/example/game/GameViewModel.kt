@@ -350,6 +350,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             garageSubScreen = GarageSubScreen.MAIN,
             isPaused = false,
         )
+        soundManager.start()
         soundManager.setMuted(!state.soundEnabled)
         renderer.autoDayNightCycle = state.autoDayNightCycle
         renderer.requestRaceStart(
@@ -372,6 +373,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         physics.repairAndRespawn()
     }
 
+    fun teleportToSample(sampleIdx: Int) {
+        resetControlInputs()
+        val cur = _uiState.value
+        if (cur.screen == AppScreen.GARAGE) {
+            _uiState.value = cur.copy(
+                selectedRaceMode = RaceMode.FREE_DRIVE,
+                isPvpDuel = false,
+                lastEarnedCoins = 0,
+                lastEarnedDiamonds = 0,
+            )
+            startRaceInternal(isPvp = false, paceScale = 1.0f)
+        } else {
+            setPaused(false)
+        }
+        renderer.requestTeleportToSample(sampleIdx)
+    }
+
     fun setPaused(paused: Boolean) {
         _uiState.value = _uiState.value.copy(isPaused = paused)
         renderer.isPaused = paused
@@ -388,6 +406,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
         renderer.returnToGarage()
         soundManager.setMuted(true)
+        soundManager.stop()
     }
 
     fun onSteerLeftChanged(pressed: Boolean) {
@@ -458,9 +477,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onLifecycleResume() {
-        soundManager.start()
         val s = _uiState.value
-        soundManager.setMuted(!s.soundEnabled || s.screen == AppScreen.GARAGE || s.isPaused)
+        if (s.screen == AppScreen.RACING) {
+            soundManager.start()
+            soundManager.setMuted(!s.soundEnabled || s.isPaused)
+        } else {
+            soundManager.setMuted(true)
+        }
     }
 
     fun onLifecyclePause() {

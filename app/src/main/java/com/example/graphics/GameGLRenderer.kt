@@ -50,6 +50,7 @@ class GameGLRenderer(
     @Volatile var controlInputs: ControlInputs = ControlInputs()
 
     @Volatile private var pendingReset: ResetRequest? = null
+    @Volatile private var pendingTeleportSample: Int? = null
     @Volatile private var garageTurntableAngle = 35f
     @Volatile private var manualSpinVelocity = 0f
 
@@ -64,11 +65,11 @@ class GameGLRenderer(
     )
 
     private lateinit var surfaceShader: GlShader
-    private lateinit var roadShader: GlShader
-    private lateinit var waterShader: GlShader
-    private lateinit var skyShader: GlShader
+    private var roadShader: GlShader? = null
+    private var waterShader: GlShader? = null
+    private var skyShader: GlShader? = null
     private lateinit var particleShader: GlShader
-    private lateinit var weatherShader: GlShader
+    private var weatherShader: GlShader? = null
 
     private val carMeshes = HashMap<CarClassId, SurfaceMesh>()
     private val spoilerMeshes = HashMap<Pair<CarClassId, SpoilerStyle>, SurfaceMesh>()
@@ -76,17 +77,29 @@ class GameGLRenderer(
     private val liveryMeshes = HashMap<Pair<CarClassId, LiveryStyle>, SurfaceMesh>()
     private val wheelMeshes = HashMap<WheelStyle, SurfaceMesh>()
     private val trafficMeshes = HashMap<TrafficVehicleType, SurfaceMesh>()
-    private lateinit var checkpointGateMesh: SurfaceMesh
-    private lateinit var finishGateMesh: SurfaceMesh
-    private lateinit var roadMesh: RoadMesh
-    private lateinit var shortcutRoadMesh: RoadMesh
-    private lateinit var connectorRoadMesh: RoadMesh
-    private lateinit var waterMesh: WaterMesh
-    private lateinit var bombMesh: SurfaceMesh
-    private lateinit var propsMesh: SurfaceMesh
+    private var checkpointGateMesh: SurfaceMesh? = null
+    private var finishGateMesh: SurfaceMesh? = null
+    private var roadMesh: RoadMesh? = null
+    private var shortcutRoadMesh: RoadMesh? = null
+    private var connectorRoadMesh: RoadMesh? = null
+    private var waterMesh: WaterMesh? = null
+    private var bombMesh: SurfaceMesh? = null
+    private var propsMesh: SurfaceMesh? = null
     private lateinit var showroomFloorMesh: SurfaceMesh
-    private lateinit var skyMesh: SkyMesh
+    private var skyMesh: SkyMesh? = null
     private var builtEnvForProps: WeatherEnvironment? = null
+    private var garageFramesRendered = 0
+    private var prewarmStep = 0
+
+    // Background-built CPU vertex buffers so GLThread never stalls generating open-world geometry
+    @Volatile private var cpuSkyData: FloatArray? = null
+    @Volatile private var cpuRoadData: FloatArray? = null
+    @Volatile private var cpuShortcutData: FloatArray? = null
+    @Volatile private var cpuConnectorData: FloatArray? = null
+    @Volatile private var cpuWaterData: FloatArray? = null
+    @Volatile private var cpuPropsData: Pair<WeatherEnvironment, FloatArray>? = null
+    private val cpuCarData = java.util.concurrent.ConcurrentHashMap<CarClassId, FloatArray>()
+    @Volatile private var cpuPrebuildStarted = false
 
     private val particles = ParticleSystem()
     private val weatherEffects = WeatherEffectsRenderer()
@@ -153,9 +166,18 @@ class GameGLRenderer(
         weatherEffects.reset()
     }
 
+    fun requestTeleportToSample(sampleIdx: Int) {
+        pendingTeleportSample = sampleIdx
+        isGarageMode = false
+        isPaused = false
+        cameraInitialized = false
+        particles.clear()
+    }
+
     fun returnToGarage() {
         isGarageMode = true
         isPaused = false
+        pendingTeleportSample = null
         particles.clear()
         weatherEffects.reset()
         soundManager.updateTelemetry(0.14f, drifting = false, nitro = false)
@@ -166,44 +188,182 @@ class GameGLRenderer(
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
 
+        // Reset cached handles on EGL context (re)creation
+        carMeshes.clear()
+        spoilerMeshes.clear()
+        exhaustMeshes.clear()
+        liveryMeshes.clear()
+        wheelMeshes.clear()
+        trafficMeshes.clear()
+        roadShader = null
+        waterShader = null
+        skyShader = null
+        weatherShader = null
+        checkpointGateMesh = null
+        finishGateMesh = null
+        roadMesh = null
+        shortcutRoadMesh = null
+        connectorRoadMesh = null
+        waterMesh = null
+        bombMesh = null
+        propsMesh = null
+        skyMesh = null
+        builtEnvForProps = null
+        garageFramesRendered = 0
+        prewarmStep = 0
+
+        // Compile & build ONLY the lightweight assets needed for the initial Garage frame (< 25ms)
         surfaceShader = GlShader(ShaderSources.SURFACE_VERTEX, ShaderSources.SURFACE_FRAGMENT)
-        roadShader = GlShader(ShaderSources.ROAD_VERTEX, ShaderSources.ROAD_FRAGMENT)
-        waterShader = GlShader(ShaderSources.WATER_VERTEX, ShaderSources.WATER_FRAGMENT)
-        skyShader = GlShader(ShaderSources.SKY_VERTEX, ShaderSources.SKY_FRAGMENT)
         particleShader = GlShader(ShaderSources.PARTICLE_VERTEX, ShaderSources.PARTICLE_FRAGMENT)
-        weatherShader = GlShader(ShaderSources.WEATHER_VERTEX, ShaderSources.WEATHER_FRAGMENT)
-
-        for (spec in CarSpec.ALL) {
-            carMeshes[spec.id] = MeshBuilder.buildCarBodyMesh(spec)
-            for (sp in SpoilerStyle.entries) {
-                spoilerMeshes[spec.id to sp] = MeshBuilder.buildSpoilerMesh(spec, sp)
-            }
-            for (ex in ExhaustStyle.entries) {
-                exhaustMeshes[spec.id to ex] = MeshBuilder.buildExhaustMesh(spec, ex)
-            }
-            for (lv in LiveryStyle.entries) {
-                liveryMeshes[spec.id to lv] = MeshBuilder.buildLiveryOverlayMesh(spec, lv)
-            }
-        }
-        for (ws in WheelStyle.entries) {
-            wheelMeshes[ws] = MeshBuilder.buildWheelMesh(ws)
-        }
-        for (tt in TrafficVehicleType.entries) {
-            trafficMeshes[tt] = MeshBuilder.buildTrafficVehicleMesh(tt)
-        }
-        checkpointGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = false)
-        finishGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = true)
-        roadMesh = MeshBuilder.buildTrackRoadMesh(track)
-        shortcutRoadMesh = MeshBuilder.buildShortcutRoadMesh(track)
-        connectorRoadMesh = MeshBuilder.buildConnectorRoadMesh(track)
-        waterMesh = MeshBuilder.buildWaterMesh(track)
-        bombMesh = MeshBuilder.buildBombMesh()
         showroomFloorMesh = MeshBuilder.buildShowroomFloorMesh()
-        skyMesh = MeshBuilder.buildSkyDomeMesh()
-        propsMesh = MeshBuilder.buildTrackPropsMesh(track, environment.terrainGrass)
-        builtEnvForProps = environment
 
+        val initialSpec = CarSpec.byId(previewCarId)
+        val initialRefit = previewRefit
+        getOrBuildCarMesh(initialSpec)
+        getOrBuildSpoilerMesh(initialSpec, initialRefit.spoiler)
+        getOrBuildExhaustMesh(initialSpec, initialRefit.exhaust)
+        if (initialRefit.livery != LiveryStyle.SOLID_GLOSS) {
+            getOrBuildLiveryMesh(initialSpec, initialRefit.livery)
+        }
+        getOrBuildWheelMesh(initialRefit.wheels)
+
+        startBackgroundCpuPrebuild(environment)
         lastFrameNs = System.nanoTime()
+    }
+
+    private fun startBackgroundCpuPrebuild(env: WeatherEnvironment) {
+        if (cpuPrebuildStarted) return
+        cpuPrebuildStarted = true
+        Thread(
+            {
+                runCatching {
+                    // Brief pause so initial UI frame & WMS SurfaceSyncGroup finish cleanly first
+                    Thread.sleep(350)
+                    if (cpuSkyData == null) cpuSkyData = MeshBuilder.buildSkyDomeData()
+                    if (cpuRoadData == null) cpuRoadData = MeshBuilder.buildTrackRoadData(track)
+                    if (cpuShortcutData == null) cpuShortcutData = MeshBuilder.buildShortcutRoadData(track)
+                    if (cpuConnectorData == null) cpuConnectorData = MeshBuilder.buildConnectorRoadData(track)
+                    if (cpuWaterData == null) cpuWaterData = MeshBuilder.buildWaterData(track)
+                    if (cpuPropsData?.first != env) {
+                        cpuPropsData = env to MeshBuilder.buildTrackPropsData(track, env.terrainGrass)
+                    }
+                    CarSpec.ALL.forEach { spec ->
+                        cpuCarData.putIfAbsent(spec.id, MeshBuilder.buildCarBodyData(spec))
+                    }
+                }
+            },
+            "ApexMeshPrebuilder",
+        ).apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY + 1
+            start()
+        }
+    }
+
+    private fun getOrBuildCarMesh(spec: CarSpec): SurfaceMesh =
+        carMeshes.getOrPut(spec.id) {
+            cpuCarData[spec.id]?.let { SurfaceMesh(it) } ?: MeshBuilder.buildCarBodyMesh(spec)
+        }
+
+    private fun getOrBuildSpoilerMesh(spec: CarSpec, style: SpoilerStyle): SurfaceMesh =
+        spoilerMeshes.getOrPut(spec.id to style) { MeshBuilder.buildSpoilerMesh(spec, style) }
+
+    private fun getOrBuildExhaustMesh(spec: CarSpec, style: ExhaustStyle): SurfaceMesh =
+        exhaustMeshes.getOrPut(spec.id to style) { MeshBuilder.buildExhaustMesh(spec, style) }
+
+    private fun getOrBuildLiveryMesh(spec: CarSpec, style: LiveryStyle): SurfaceMesh =
+        liveryMeshes.getOrPut(spec.id to style) { MeshBuilder.buildLiveryOverlayMesh(spec, style) }
+
+    private fun getOrBuildWheelMesh(style: WheelStyle): SurfaceMesh =
+        wheelMeshes.getOrPut(style) { MeshBuilder.buildWheelMesh(style) }
+
+    private fun getOrBuildTrafficMesh(type: TrafficVehicleType): SurfaceMesh =
+        trafficMeshes.getOrPut(type) { MeshBuilder.buildTrafficVehicleMesh(type) }
+
+    private fun prewarmNextRaceAsset(env: WeatherEnvironment) {
+        when (prewarmStep) {
+            0 -> if (skyShader == null) skyShader = GlShader(ShaderSources.SKY_VERTEX, ShaderSources.SKY_FRAGMENT)
+            1 -> if (skyMesh == null) {
+                skyMesh = cpuSkyData?.let { SkyMesh(it) } ?: MeshBuilder.buildSkyDomeMesh()
+            }
+            2 -> if (roadShader == null) roadShader = GlShader(ShaderSources.ROAD_VERTEX, ShaderSources.ROAD_FRAGMENT)
+            3 -> if (waterShader == null) waterShader = GlShader(ShaderSources.WATER_VERTEX, ShaderSources.WATER_FRAGMENT)
+            4 -> if (weatherShader == null) weatherShader = GlShader(ShaderSources.WEATHER_VERTEX, ShaderSources.WEATHER_FRAGMENT)
+            5 -> if (roadMesh == null) {
+                roadMesh = cpuRoadData?.let { RoadMesh(it) } ?: MeshBuilder.buildTrackRoadMesh(track)
+            }
+            6 -> {
+                if (shortcutRoadMesh == null) {
+                    shortcutRoadMesh = cpuShortcutData?.let { RoadMesh(it) } ?: MeshBuilder.buildShortcutRoadMesh(track)
+                }
+                if (connectorRoadMesh == null) {
+                    connectorRoadMesh = cpuConnectorData?.let { RoadMesh(it) } ?: MeshBuilder.buildConnectorRoadMesh(track)
+                }
+            }
+            7 -> {
+                if (waterMesh == null) {
+                    waterMesh = cpuWaterData?.let { WaterMesh(it) } ?: MeshBuilder.buildWaterMesh(track)
+                }
+                if (bombMesh == null) bombMesh = MeshBuilder.buildBombMesh()
+            }
+            8 -> {
+                if (checkpointGateMesh == null) checkpointGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = false)
+                if (finishGateMesh == null) finishGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = true)
+            }
+            9 -> TrafficVehicleType.entries.forEach { getOrBuildTrafficMesh(it) }
+            10 -> {
+                if (propsMesh == null || builtEnvForProps != env) {
+                    val cached = cpuPropsData
+                    val data = if (cached != null && cached.first == env) {
+                        cached.second
+                    } else {
+                        MeshBuilder.buildTrackPropsData(track, env.terrainGrass)
+                    }
+                    propsMesh?.release()
+                    propsMesh = SurfaceMesh(data)
+                    builtEnvForProps = env
+                }
+            }
+            11 -> CarSpec.ALL.forEach { getOrBuildCarMesh(it) }
+            else -> return
+        }
+        prewarmStep++
+    }
+
+    private fun ensureAllRaceAssetsLoaded(env: WeatherEnvironment) {
+        if (skyShader == null) skyShader = GlShader(ShaderSources.SKY_VERTEX, ShaderSources.SKY_FRAGMENT)
+        if (skyMesh == null) {
+            skyMesh = cpuSkyData?.let { SkyMesh(it) } ?: MeshBuilder.buildSkyDomeMesh()
+        }
+        if (roadShader == null) roadShader = GlShader(ShaderSources.ROAD_VERTEX, ShaderSources.ROAD_FRAGMENT)
+        if (waterShader == null) waterShader = GlShader(ShaderSources.WATER_VERTEX, ShaderSources.WATER_FRAGMENT)
+        if (weatherShader == null) weatherShader = GlShader(ShaderSources.WEATHER_VERTEX, ShaderSources.WEATHER_FRAGMENT)
+        if (roadMesh == null) {
+            roadMesh = cpuRoadData?.let { RoadMesh(it) } ?: MeshBuilder.buildTrackRoadMesh(track)
+        }
+        if (shortcutRoadMesh == null) {
+            shortcutRoadMesh = cpuShortcutData?.let { RoadMesh(it) } ?: MeshBuilder.buildShortcutRoadMesh(track)
+        }
+        if (connectorRoadMesh == null) {
+            connectorRoadMesh = cpuConnectorData?.let { RoadMesh(it) } ?: MeshBuilder.buildConnectorRoadMesh(track)
+        }
+        if (waterMesh == null) {
+            waterMesh = cpuWaterData?.let { WaterMesh(it) } ?: MeshBuilder.buildWaterMesh(track)
+        }
+        if (bombMesh == null) bombMesh = MeshBuilder.buildBombMesh()
+        if (checkpointGateMesh == null) checkpointGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = false)
+        if (finishGateMesh == null) finishGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = true)
+        if (propsMesh == null || builtEnvForProps != env) {
+            val cached = cpuPropsData
+            val data = if (cached != null && cached.first == env) {
+                cached.second
+            } else {
+                MeshBuilder.buildTrackPropsData(track, env.terrainGrass)
+            }
+            propsMesh?.release()
+            propsMesh = SurfaceMesh(data)
+            builtEnvForProps = env
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -219,8 +379,8 @@ class GameGLRenderer(
         animClockSec += dt
 
         val env = environment
-        if (builtEnvForProps != env) {
-            propsMesh.release()
+        if (!isGarageMode && builtEnvForProps != env) {
+            propsMesh?.release()
             propsMesh = MeshBuilder.buildTrackPropsMesh(track, env.terrainGrass)
             builtEnvForProps = env
         }
@@ -236,6 +396,12 @@ class GameGLRenderer(
                 isPvpDuel = req.isPvpDuel,
             )
             pendingReset = null
+        }
+
+        pendingTeleportSample?.let { sampleIdx ->
+            physics.teleportToSample(sampleIdx)
+            cameraInitialized = false
+            pendingTeleportSample = null
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -281,8 +447,7 @@ class GameGLRenderer(
         effCloudStrength = 0f
         effStarStrength = 0f
 
-        drawSkyDome(cameraPosition)
-
+        // Garage is an enclosed indoor showroom, so skip expensive sky dome shader on startup frames
         Matrix.setIdentityM(modelMatrix, 0)
         drawSurfaceMesh(
             mesh = showroomFloorMesh,
@@ -320,9 +485,16 @@ class GameGLRenderer(
             cameraPos = cameraPosition,
             carShadowPositions = listOf(Triple(Vec3(0f, 0f, 0f), pose.headingRad, 1.05f)),
         )
+
+        // Defer open-world VBO uploads safely past the 1000ms startup SurfaceSyncGroup window
+        garageFramesRendered++
+        if (garageFramesRendered > 90 && garageFramesRendered % 3 == 0) {
+            prewarmNextRaceAsset(environment)
+        }
     }
 
     private fun renderRaceWorld(dt: Float, env: WeatherEnvironment) {
+        ensureAllRaceAssetsLoaded(env)
         if (!isPaused) {
             if (autoDayNightCycle) {
                 dayTimeNorm = (dayTimeNorm + dt / 72f) % 1f
@@ -424,24 +596,26 @@ class GameGLRenderer(
 
         // 2. Open World Environment (City, Bridges, Highway Gantries, Tunnel, Mountains, Forests, Connectors, Ramps)
         Matrix.setIdentityM(modelMatrix, 0)
-        drawSurfaceMesh(
-            mesh = propsMesh,
-            modelMat = modelMatrix,
-            camPos = camPos,
-            env = env,
-            paint = playerPose.paint,
-            headlightIntensity = effHeadlightIntensity,
-            brakeGlow = 0f,
-            isShowroomFloor = false,
-        )
+        propsMesh?.let { props ->
+            drawSurfaceMesh(
+                mesh = props,
+                modelMat = modelMatrix,
+                camPos = camPos,
+                env = env,
+                paint = playerPose.paint,
+                headlightIntensity = effHeadlightIntensity,
+                brakeGlow = 0f,
+                isShowroomFloor = false,
+            )
+        }
 
         // 3. Road Networks (Main Open World Circuit + Express Shortcut + Cross-Highway Connector)
-        drawRoadMesh(roadMesh, camPos, env, playerPose)
-        drawRoadMesh(shortcutRoadMesh, camPos, env, playerPose)
-        drawRoadMesh(connectorRoadMesh, camPos, env, playerPose)
+        roadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
+        shortcutRoadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
+        connectorRoadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
 
         // 4. Reflective Ocean, Bay, River Water & Cascading 3D Waterfalls
-        drawWaterMesh(waterMesh, camPos, env)
+        waterMesh?.let { drawWaterMesh(it, camPos, env) }
 
         // 5. Glowing 3D Active Checkpoint / Finish Line Gate
         physics.getActiveCheckpointGate()?.let { gate ->
@@ -451,21 +625,23 @@ class GameGLRenderer(
         // 6. Spinning 3D Hazard Bombs
         val bob = sin(animClockSec * 4.2f) * 0.14f
         val spinDeg = (animClockSec * 75f) % 360f
-        for (bomb in physics.bombs) {
-            if (bomb.respawnTimer > 0f) continue
-            Matrix.setIdentityM(modelMatrix, 0)
-            Matrix.translateM(modelMatrix, 0, bomb.spawn.x, bomb.spawn.y + 0.64f + bob, bomb.spawn.z)
-            Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
-            drawSurfaceMesh(
-                mesh = bombMesh,
-                modelMat = modelMatrix,
-                camPos = camPos,
-                env = env,
-                paint = playerPose.paint,
-                headlightIntensity = effHeadlightIntensity,
-                brakeGlow = 1.0f,
-                isShowroomFloor = false,
-            )
+        bombMesh?.let { bMesh ->
+            for (bomb in physics.bombs) {
+                if (bomb.respawnTimer > 0f) continue
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, bomb.spawn.x, bomb.spawn.y + 0.64f + bob, bomb.spawn.z)
+                Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
+                drawSurfaceMesh(
+                    mesh = bMesh,
+                    modelMat = modelMatrix,
+                    camPos = camPos,
+                    env = env,
+                    paint = playerPose.paint,
+                    headlightIntensity = effHeadlightIntensity,
+                    brakeGlow = 1.0f,
+                    isShowroomFloor = false,
+                )
+            }
         }
 
         // 7. AI Traffic Vehicles (Sedans, Buses & Trucks)
@@ -494,7 +670,9 @@ class GameGLRenderer(
         )
 
         // 10. 3D Rain Streaks & Sky Lightning Bolts
-        weatherEffects.draw(weatherShader, vpMatrix, camPos, env)
+        weatherShader?.let { wShader ->
+            weatherEffects.draw(wShader, vpMatrix, camPos, env)
+        }
     }
 
     private fun computeDayPhaseLabel(env: WeatherEnvironment): String {
@@ -620,22 +798,24 @@ class GameGLRenderer(
     }
 
     private fun drawSkyDome(camPos: Vec3) {
+        val shader = skyShader ?: return
+        val mesh = skyMesh ?: return
         GLES20.glDepthMask(false)
-        skyShader.use()
+        shader.use()
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, camPos.x, camPos.y, camPos.z)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
 
-        GLES20.glUniformMatrix4fv(skyShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
-        GLES20.glUniform3fv(skyShader.uniform("uSkyZenith"), 1, flashedZenith, 0)
-        GLES20.glUniform3fv(skyShader.uniform("uSkyHorizon"), 1, flashedHorizon, 0)
-        GLES20.glUniform3fv(skyShader.uniform("uSunDir"), 1, effSunDir, 0)
-        GLES20.glUniform3fv(skyShader.uniform("uSunColor"), 1, flashedSunColor, 0)
-        GLES20.glUniform1f(skyShader.uniform("uTimeSec"), animClockSec)
-        GLES20.glUniform1f(skyShader.uniform("uCloudStrength"), effCloudStrength)
-        GLES20.glUniform1f(skyShader.uniform("uStarStrength"), effStarStrength)
+        GLES20.glUniformMatrix4fv(shader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
+        GLES20.glUniform3fv(shader.uniform("uSkyZenith"), 1, flashedZenith, 0)
+        GLES20.glUniform3fv(shader.uniform("uSkyHorizon"), 1, flashedHorizon, 0)
+        GLES20.glUniform3fv(shader.uniform("uSunDir"), 1, effSunDir, 0)
+        GLES20.glUniform3fv(shader.uniform("uSunColor"), 1, flashedSunColor, 0)
+        GLES20.glUniform1f(shader.uniform("uTimeSec"), animClockSec)
+        GLES20.glUniform1f(shader.uniform("uCloudStrength"), effCloudStrength)
+        GLES20.glUniform1f(shader.uniform("uStarStrength"), effStarStrength)
 
-        skyMesh.draw(skyShader.attr("aPosition"))
+        mesh.draw(shader.attr("aPosition"))
         GLES20.glDepthMask(true)
     }
 
@@ -645,56 +825,58 @@ class GameGLRenderer(
         env: WeatherEnvironment,
         playerPose: CarPose,
     ) {
-        roadShader.use()
+        val shader = roadShader ?: return
+        shader.use()
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
 
-        GLES20.glUniformMatrix4fv(roadShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(roadShader.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-        GLES20.glUniform3f(roadShader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
-        GLES20.glUniform3fv(roadShader.uniform("uSunDir"), 1, effSunDir, 0)
-        GLES20.glUniform3fv(roadShader.uniform("uSunColor"), 1, flashedSunColor, 0)
-        GLES20.glUniform3fv(roadShader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
-        GLES20.glUniform3fv(roadShader.uniform("uAmbientGround"), 1, effAmbientGround, 0)
-        GLES20.glUniform3fv(roadShader.uniform("uFogColor"), 1, flashedFogColor, 0)
-        GLES20.glUniform1f(roadShader.uniform("uFogDensity"), env.fogDensity)
-        GLES20.glUniform3f(roadShader.uniform("uCarPos"), playerPose.x, playerPose.y, playerPose.z)
+        GLES20.glUniformMatrix4fv(shader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(shader.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+        GLES20.glUniform3f(shader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
+        GLES20.glUniform3fv(shader.uniform("uSunDir"), 1, effSunDir, 0)
+        GLES20.glUniform3fv(shader.uniform("uSunColor"), 1, flashedSunColor, 0)
+        GLES20.glUniform3fv(shader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
+        GLES20.glUniform3fv(shader.uniform("uAmbientGround"), 1, effAmbientGround, 0)
+        GLES20.glUniform3fv(shader.uniform("uFogColor"), 1, flashedFogColor, 0)
+        GLES20.glUniform1f(shader.uniform("uFogDensity"), env.fogDensity)
+        GLES20.glUniform3f(shader.uniform("uCarPos"), playerPose.x, playerPose.y, playerPose.z)
         GLES20.glUniform3f(
-            roadShader.uniform("uCarForward"),
+            shader.uniform("uCarForward"),
             sin(playerPose.headingRad),
             0f,
             cos(playerPose.headingRad),
         )
-        GLES20.glUniform1f(roadShader.uniform("uHeadlightIntensity"), effHeadlightIntensity)
-        GLES20.glUniform1f(roadShader.uniform("uWetness"), env.wetness)
-        GLES20.glUniform1f(roadShader.uniform("uLightningFlash"), weatherEffects.lightningFlashIntensity)
+        GLES20.glUniform1f(shader.uniform("uHeadlightIntensity"), effHeadlightIntensity)
+        GLES20.glUniform1f(shader.uniform("uWetness"), env.wetness)
+        GLES20.glUniform1f(shader.uniform("uLightningFlash"), weatherEffects.lightningFlashIntensity)
 
         mesh.draw(
-            roadShader.attr("aPosition"),
-            roadShader.attr("aNormal"),
-            roadShader.attr("aRoadCoord"),
+            shader.attr("aPosition"),
+            shader.attr("aNormal"),
+            shader.attr("aRoadCoord"),
         )
     }
 
     private fun drawWaterMesh(mesh: WaterMesh, camPos: Vec3, env: WeatherEnvironment) {
+        val shader = waterShader ?: return
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        waterShader.use()
+        shader.use()
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
 
-        GLES20.glUniformMatrix4fv(waterShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(waterShader.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
-        GLES20.glUniform3f(waterShader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
-        GLES20.glUniform3fv(waterShader.uniform("uSunDir"), 1, effSunDir, 0)
-        GLES20.glUniform3fv(waterShader.uniform("uSunColor"), 1, flashedSunColor, 0)
-        GLES20.glUniform3fv(waterShader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
-        GLES20.glUniform3fv(waterShader.uniform("uFogColor"), 1, flashedFogColor, 0)
-        GLES20.glUniform1f(waterShader.uniform("uFogDensity"), env.fogDensity)
-        GLES20.glUniform1f(waterShader.uniform("uTimeSec"), animClockSec)
-        GLES20.glUniform1f(waterShader.uniform("uLightningFlash"), weatherEffects.lightningFlashIntensity)
+        GLES20.glUniformMatrix4fv(shader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(shader.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+        GLES20.glUniform3f(shader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
+        GLES20.glUniform3fv(shader.uniform("uSunDir"), 1, effSunDir, 0)
+        GLES20.glUniform3fv(shader.uniform("uSunColor"), 1, flashedSunColor, 0)
+        GLES20.glUniform3fv(shader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
+        GLES20.glUniform3fv(shader.uniform("uFogColor"), 1, flashedFogColor, 0)
+        GLES20.glUniform1f(shader.uniform("uFogDensity"), env.fogDensity)
+        GLES20.glUniform1f(shader.uniform("uTimeSec"), animClockSec)
+        GLES20.glUniform1f(shader.uniform("uLightningFlash"), weatherEffects.lightningFlashIntensity)
 
-        mesh.draw(waterShader.attr("aPosition"), waterShader.attr("aWaterCoord"))
+        mesh.draw(shader.attr("aPosition"), shader.attr("aWaterCoord"))
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
@@ -704,7 +886,7 @@ class GameGLRenderer(
         env: WeatherEnvironment,
         paint: CarPaint,
     ) {
-        val gateMesh = if (gate.isFinish) finishGateMesh else checkpointGateMesh
+        val gateMesh = (if (gate.isFinish) finishGateMesh else checkpointGateMesh) ?: return
         val headingDeg = atan2(gate.fwdX, gate.fwdZ) * 180f / PI.toFloat()
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, gate.x, gate.y, gate.z)
@@ -722,7 +904,7 @@ class GameGLRenderer(
     }
 
     private fun drawTrafficVehicle(pose: TrafficPose, camPos: Vec3, env: WeatherEnvironment) {
-        val mesh = trafficMeshes[pose.type] ?: return
+        val mesh = getOrBuildTrafficMesh(pose.type)
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, pose.x, pose.y, pose.z)
         Matrix.rotateM(modelMatrix, 0, (pose.headingRad * 180f / PI.toFloat()), 0f, 1f, 0f)
@@ -745,7 +927,7 @@ class GameGLRenderer(
         env: WeatherEnvironment,
         garageHeadlightBoost: Float? = null,
     ) {
-        val bodyMesh = carMeshes[pose.spec.id] ?: return
+        val bodyMesh = getOrBuildCarMesh(pose.spec)
 
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, pose.x, pose.y, pose.z)
@@ -773,20 +955,17 @@ class GameGLRenderer(
         )
 
         if (!pose.isExploded) {
-            spoilerMeshes[pose.spec.id to pose.refit.spoiler]?.let { spMesh ->
-                drawSurfaceMesh(spMesh, bodyMatrix, camPos, env, activePaint, headLight, tailGlow, false)
-            }
-            exhaustMeshes[pose.spec.id to pose.refit.exhaust]?.let { exMesh ->
-                drawSurfaceMesh(exMesh, bodyMatrix, camPos, env, activePaint, headLight, tailGlow, false)
-            }
-            liveryMeshes[pose.spec.id to pose.refit.livery]?.let { lvMesh ->
-                if (lvMesh.vertexCount > 0) {
-                    drawSurfaceMesh(lvMesh, bodyMatrix, camPos, env, activePaint, headLight, tailGlow, false)
-                }
+            val spMesh = getOrBuildSpoilerMesh(pose.spec, pose.refit.spoiler)
+            drawSurfaceMesh(spMesh, bodyMatrix, camPos, env, activePaint, headLight, tailGlow, false)
+            val exMesh = getOrBuildExhaustMesh(pose.spec, pose.refit.exhaust)
+            drawSurfaceMesh(exMesh, bodyMatrix, camPos, env, activePaint, headLight, tailGlow, false)
+            val lvMesh = getOrBuildLiveryMesh(pose.spec, pose.refit.livery)
+            if (lvMesh.vertexCount > 0) {
+                drawSurfaceMesh(lvMesh, bodyMatrix, camPos, env, activePaint, headLight, tailGlow, false)
             }
         }
 
-        val activeWheelMesh = wheelMeshes[pose.refit.wheels] ?: wheelMeshes[WheelStyle.ALLOY_SILVER] ?: return
+        val activeWheelMesh = getOrBuildWheelMesh(pose.refit.wheels)
         val trackHalfW = pose.spec.width * 0.435f
         val wheelBaseFront = pose.spec.length * 0.31f
         val wheelBaseRear = -pose.spec.length * 0.31f

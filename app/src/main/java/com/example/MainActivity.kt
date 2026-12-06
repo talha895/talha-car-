@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,6 +31,7 @@ import com.example.model.AppScreen
 import com.example.model.SteeringMode
 import com.example.ui.GarageScreen
 import com.example.ui.RacingHud
+import com.example.ui.WorldMapOverlay
 import com.example.ui.theme.ApexDriveTheme
 
 class MainActivity : ComponentActivity() {
@@ -43,11 +47,13 @@ class MainActivity : ComponentActivity() {
             ApexDriveTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+                var showWorldMap by remember { mutableStateOf(false) }
 
                 TiltSteeringObserver(
                     enabled = uiState.screen == AppScreen.RACING &&
                         uiState.steeringMode == SteeringMode.TILT &&
-                        !uiState.isPaused,
+                        !uiState.isPaused &&
+                        !showWorldMap,
                     onTiltChanged = viewModel::onTiltSteerChanged,
                 )
 
@@ -58,6 +64,7 @@ class MainActivity : ComponentActivity() {
                         factory = { ctx ->
                             GLSurfaceView(ctx).apply {
                                 setEGLContextClientVersion(2)
+                                setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                                 preserveEGLContextOnPause = true
                                 setRenderer(viewModel.renderer)
                                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -87,6 +94,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleSound = viewModel::toggleSound,
                                 onLaunchCareerEvent = viewModel::launchCareerEvent,
                                 onLaunchPvpDuel = viewModel::launchPvpDuel,
+                                onOpenWorldMap = { showWorldMap = true },
                                 onStartRace = viewModel::startRace,
                             )
                         }
@@ -95,8 +103,13 @@ class MainActivity : ComponentActivity() {
                                 uiState = uiState,
                                 telemetry = telemetry,
                                 miniMapPoints = viewModel.track.miniMapPoints,
+                                miniMapSegments = viewModel.track.miniMapSegments,
                                 shortcutMapPoints = viewModel.track.shortcutMiniMapPoints,
                                 connectorMapPoints = viewModel.track.connectorMiniMapPoints,
+                                onOpenWorldMap = {
+                                    viewModel.setPaused(true)
+                                    showWorldMap = true
+                                },
                                 onSteerLeftChanged = viewModel::onSteerLeftChanged,
                                 onSteerRightChanged = viewModel::onSteerRightChanged,
                                 onAnalogSteerChanged = viewModel::onAnalogSteerChanged,
@@ -115,6 +128,28 @@ class MainActivity : ComponentActivity() {
                                 onExitToGarage = viewModel::exitToGarage,
                             )
                         }
+                    }
+
+                    if (showWorldMap) {
+                        WorldMapOverlay(
+                            miniMapSegments = viewModel.track.miniMapSegments,
+                            shortcutPoints = viewModel.track.shortcutMiniMapPoints,
+                            connectorPoints = viewModel.track.connectorMiniMapPoints,
+                            regionAnchors = viewModel.track.regionAnchors,
+                            worldPois = viewModel.track.worldPois,
+                            telemetry = telemetry,
+                            isFromGarage = uiState.screen == AppScreen.GARAGE,
+                            onTeleportToSample = { sampleIdx ->
+                                showWorldMap = false
+                                viewModel.teleportToSample(sampleIdx)
+                            },
+                            onClose = {
+                                showWorldMap = false
+                                if (uiState.screen == AppScreen.RACING) {
+                                    viewModel.setPaused(false)
+                                }
+                            },
+                        )
                     }
                 }
             }
