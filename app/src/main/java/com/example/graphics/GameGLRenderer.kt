@@ -5,7 +5,9 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.game.CarPhysicsEngine
 import com.example.game.CarPose
+import com.example.game.CheckpointGate
 import com.example.game.TrackSpline
+import com.example.game.TrafficPose
 import com.example.game.Vec3
 import com.example.model.CameraMode
 import com.example.model.CarClassId
@@ -18,11 +20,14 @@ import com.example.model.LiveryStyle
 import com.example.model.RaceMode
 import com.example.model.SpoilerStyle
 import com.example.model.TelemetryState
+import com.example.model.TrafficVehicleType
 import com.example.model.WeatherEnvironment
 import com.example.model.WheelStyle
+import com.example.model.WorldZone
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -40,6 +45,7 @@ class GameGLRenderer(
     @Volatile var previewPaint: CarPaint = CarPaint.CRIMSON
     @Volatile var previewRefit: CarRefit = CarRefit()
     @Volatile var environment: WeatherEnvironment = WeatherEnvironment.ALPINE_DAY
+    @Volatile var autoDayNightCycle: Boolean = false
     @Volatile var controlInputs: ControlInputs = ControlInputs()
 
     @Volatile private var pendingReset: ResetRequest? = null
@@ -58,6 +64,7 @@ class GameGLRenderer(
 
     private lateinit var surfaceShader: GlShader
     private lateinit var roadShader: GlShader
+    private lateinit var waterShader: GlShader
     private lateinit var skyShader: GlShader
     private lateinit var particleShader: GlShader
     private lateinit var weatherShader: GlShader
@@ -67,8 +74,13 @@ class GameGLRenderer(
     private val exhaustMeshes = HashMap<Pair<CarClassId, ExhaustStyle>, SurfaceMesh>()
     private val liveryMeshes = HashMap<Pair<CarClassId, LiveryStyle>, SurfaceMesh>()
     private val wheelMeshes = HashMap<WheelStyle, SurfaceMesh>()
+    private val trafficMeshes = HashMap<TrafficVehicleType, SurfaceMesh>()
+    private lateinit var checkpointGateMesh: SurfaceMesh
+    private lateinit var finishGateMesh: SurfaceMesh
     private lateinit var roadMesh: RoadMesh
     private lateinit var shortcutRoadMesh: RoadMesh
+    private lateinit var connectorRoadMesh: RoadMesh
+    private lateinit var waterMesh: WaterMesh
     private lateinit var bombMesh: SurfaceMesh
     private lateinit var propsMesh: SurfaceMesh
     private lateinit var showroomFloorMesh: SurfaceMesh
@@ -77,6 +89,18 @@ class GameGLRenderer(
 
     private val particles = ParticleSystem()
     private val weatherEffects = WeatherEffectsRenderer()
+
+    // Dynamic lighting arrays (blended for Day/Night Cycle & Lightning flashes)
+    private val effZenith = FloatArray(3)
+    private val effHorizon = FloatArray(3)
+    private val effSunColor = FloatArray(3)
+    private val effSunDir = FloatArray(3)
+    private val effAmbientSky = FloatArray(3)
+    private val effAmbientGround = FloatArray(3)
+    private val effFogColor = FloatArray(3)
+    private var effHeadlightIntensity = 0.2f
+    private var effCloudStrength = 0.65f
+    private var effStarStrength = 0f
 
     private val flashedZenith = FloatArray(3)
     private val flashedHorizon = FloatArray(3)
@@ -96,6 +120,7 @@ class GameGLRenderer(
     private var lastFrameNs = 0L
     private var telemetryEmitAccum = 0f
     private var animClockSec = 0f
+    private var dayTimeNorm = 0.28f // Starts in bright morning-noon daylight when auto-cycle starts
 
     // Smooth camera state
     private var camPos = Vec3(0f, 3f, 8f)
@@ -140,6 +165,7 @@ class GameGLRenderer(
 
         surfaceShader = GlShader(ShaderSources.SURFACE_VERTEX, ShaderSources.SURFACE_FRAGMENT)
         roadShader = GlShader(ShaderSources.ROAD_VERTEX, ShaderSources.ROAD_FRAGMENT)
+        waterShader = GlShader(ShaderSources.WATER_VERTEX, ShaderSources.WATER_FRAGMENT)
         skyShader = GlShader(ShaderSources.SKY_VERTEX, ShaderSources.SKY_FRAGMENT)
         particleShader = GlShader(ShaderSources.PARTICLE_VERTEX, ShaderSources.PARTICLE_FRAGMENT)
         weatherShader = GlShader(ShaderSources.WEATHER_VERTEX, ShaderSources.WEATHER_FRAGMENT)
@@ -159,8 +185,15 @@ class GameGLRenderer(
         for (ws in WheelStyle.entries) {
             wheelMeshes[ws] = MeshBuilder.buildWheelMesh(ws)
         }
+        for (tt in TrafficVehicleType.entries) {
+            trafficMeshes[tt] = MeshBuilder.buildTrafficVehicleMesh(tt)
+        }
+        checkpointGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = false)
+        finishGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = true)
         roadMesh = MeshBuilder.buildTrackRoadMesh(track)
         shortcutRoadMesh = MeshBuilder.buildShortcutRoadMesh(track)
+        connectorRoadMesh = MeshBuilder.buildConnectorRoadMesh(track)
+        waterMesh = MeshBuilder.buildWaterMesh(track)
         bombMesh = MeshBuilder.buildBombMesh()
         showroomFloorMesh = MeshBuilder.buildShowroomFloorMesh()
         skyMesh = MeshBuilder.buildSkyDomeMesh()
@@ -235,16 +268,18 @@ class GameGLRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        // Bright studio lighting inside the enclosed 3D industrial garage
         flashedZenith[0] = 0.04f; flashedZenith[1] = 0.05f; flashedZenith[2] = 0.09f
         flashedHorizon[0] = 0.08f; flashedHorizon[1] = 0.11f; flashedHorizon[2] = 0.17f
         flashedSunColor[0] = 1.0f; flashedSunColor[1] = 0.96f; flashedSunColor[2] = 0.90f
         flashedAmbientSky[0] = 0.56f; flashedAmbientSky[1] = 0.62f; flashedAmbientSky[2] = 0.74f
         flashedFogColor[0] = 0.05f; flashedFogColor[1] = 0.06f; flashedFogColor[2] = 0.10f
+        System.arraycopy(studioEnv.sunDir, 0, effSunDir, 0, 3)
+        System.arraycopy(studioEnv.ambientGround, 0, effAmbientGround, 0, 3)
+        effCloudStrength = 0f
+        effStarStrength = 0f
 
-        drawSkyDome(cameraPosition, studioEnv)
+        drawSkyDome(cameraPosition)
 
-        // Draw enclosed 3D Industrial Garage Stage
         Matrix.setIdentityM(modelMatrix, 0)
         drawSurfaceMesh(
             mesh = showroomFloorMesh,
@@ -286,8 +321,15 @@ class GameGLRenderer(
 
     private fun renderRaceWorld(dt: Float, env: WeatherEnvironment) {
         if (!isPaused) {
+            if (autoDayNightCycle) {
+                dayTimeNorm = (dayTimeNorm + dt / 72f) % 1f
+            }
             physics.wetGripFactor = 1.0f - env.wetness * 0.10f
-            val telemetry = physics.update(dt, controlInputs)
+            val baseTelemetry = physics.update(dt, controlInputs)
+            val telemetry = baseTelemetry.copy(
+                dayTimeLabel = computeDayPhaseLabel(env),
+                isAutoDayNight = autoDayNightCycle,
+            )
             soundManager.updateTelemetry(
                 telemetry.rpmNormalized,
                 telemetry.isDrifting,
@@ -300,7 +342,6 @@ class GameGLRenderer(
                 onTelemetryUpdate(telemetry)
             }
 
-            // Emit explosions & wall/landing sparks
             for (exp in physics.drainExplosions()) {
                 particles.spawnExplosion(exp.x, exp.y, exp.z)
             }
@@ -308,7 +349,6 @@ class GameGLRenderer(
                 particles.spawnSparks(sp.x, sp.y, sp.z)
             }
 
-            // Emit drift smoke, nitro flames, rain tire spray & engine fire
             val playerPose = physics.getPlayerPose()
             val sinH = sin(playerPose.headingRad)
             val cosH = cos(playerPose.headingRad)
@@ -359,14 +399,15 @@ class GameGLRenderer(
 
         val playerPose = physics.getPlayerPose()
         updateChaseCamera(dt, playerPose)
-        updateLightningColors(env, weatherEffects.lightningFlashIntensity)
+        computeEffectiveAtmosphere(env)
+        updateLightningColors(weatherEffects.lightningFlashIntensity)
 
         val shake = maxOf(physics.shakeIntensity, weatherEffects.lightningFlashIntensity * 0.22f)
         val shakeX = if (shake > 0.01f) sin(animClockSec * 52f) * shake * 0.34f else 0f
         val shakeY = if (shake > 0.01f) cos(animClockSec * 61f) * shake * 0.28f else 0f
 
         val aspect = screenWidth.toFloat() / screenHeight.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, currentFov, aspect, 0.25f, 1200f)
+        Matrix.perspectiveM(projMatrix, 0, currentFov, aspect, 0.25f, 1500f)
         Matrix.setLookAtM(
             viewMatrix, 0,
             camPos.x + shakeX, camPos.y + shakeY, camPos.z,
@@ -375,10 +416,10 @@ class GameGLRenderer(
         )
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-        // 1. Sky dome
-        drawSkyDome(camPos, env)
+        // 1. Sky dome with animated volumetric-look clouds & night stars
+        drawSkyDome(camPos)
 
-        // 2. Terrain, curbs, guardrails, shortcut gates, jump ramps, skyscrapers
+        // 2. Open World Environment (City, Bridges, Highway Gantries, Tunnel, Mountains, Forests, Connectors, Ramps)
         Matrix.setIdentityM(modelMatrix, 0)
         drawSurfaceMesh(
             mesh = propsMesh,
@@ -386,16 +427,25 @@ class GameGLRenderer(
             camPos = camPos,
             env = env,
             paint = playerPose.paint,
-            headlightIntensity = env.headlightIntensity,
+            headlightIntensity = effHeadlightIntensity,
             brakeGlow = 0f,
             isShowroomFloor = false,
         )
 
-        // 3. Procedural asphalt road surface + Express Shortcut road
+        // 3. Road Networks (Main Open World Circuit + Express Shortcut + Cross-Highway Connector)
         drawRoadMesh(roadMesh, camPos, env, playerPose)
         drawRoadMesh(shortcutRoadMesh, camPos, env, playerPose)
+        drawRoadMesh(connectorRoadMesh, camPos, env, playerPose)
 
-        // 4. Spinning 3D Hazard Bombs on the road
+        // 4. Reflective Ocean, Bay, River Water & Cascading 3D Waterfalls
+        drawWaterMesh(waterMesh, camPos, env)
+
+        // 5. Glowing 3D Active Checkpoint / Finish Line Gate
+        physics.getActiveCheckpointGate()?.let { gate ->
+            drawCheckpointGate(gate, camPos, env, playerPose.paint)
+        }
+
+        // 6. Spinning 3D Hazard Bombs
         val bob = sin(animClockSec * 4.2f) * 0.14f
         val spinDeg = (animClockSec * 75f) % 360f
         for (bomb in physics.bombs) {
@@ -409,24 +459,30 @@ class GameGLRenderer(
                 camPos = camPos,
                 env = env,
                 paint = playerPose.paint,
-                headlightIntensity = env.headlightIntensity,
+                headlightIntensity = effHeadlightIntensity,
                 brakeGlow = 1.0f,
                 isShowroomFloor = false,
             )
         }
 
-        // 5. Player + AI 3D Cars
+        // 7. AI Traffic Vehicles (Sedans, Buses & Trucks)
+        val shadows = ArrayList<Triple<Vec3, Float, Float>>(1 + physics.aiRacers.size + physics.trafficVehicles.size)
+        for (tv in physics.getTrafficPoses()) {
+            drawTrafficVehicle(tv, camPos, env)
+            val shadowScale = if (tv.type == TrafficVehicleType.SEDAN) 0.95f else 1.45f
+            shadows.add(Triple(Vec3(tv.x, tv.y, tv.z), tv.headingRad, shadowScale))
+        }
+
+        // 8. Player + AI Rival Sports Cars
         val allCars = ArrayList<CarPose>(1 + physics.aiRacers.size)
         allCars.add(playerPose)
         allCars.addAll(physics.getAiPoses())
-
-        val shadows = ArrayList<Triple<Vec3, Float, Float>>(allCars.size)
         for (pose in allCars) {
             drawCar(pose, camPos, env)
             shadows.add(Triple(Vec3(pose.x, pose.y, pose.z), pose.headingRad, 1.0f))
         }
 
-        // 6. Shadows + Drift Smoke + Nitro + Engine Fire + Bomb Explosions
+        // 9. Shadows + Drift Smoke + Nitro + Rain Tire Spray + Engine Fire + Bomb Explosions
         particles.drawShadowsAndParticles(
             shader = particleShader,
             vpMatrix = vpMatrix,
@@ -434,8 +490,76 @@ class GameGLRenderer(
             carShadowPositions = shadows,
         )
 
-        // 7. 3D Rain Streaks & Sky Lightning Bolts
+        // 10. 3D Rain Streaks & Sky Lightning Bolts
         weatherEffects.draw(weatherShader, vpMatrix, camPos, env)
+    }
+
+    private fun computeDayPhaseLabel(env: WeatherEnvironment): String {
+        if (!autoDayNightCycle) return env.displayName
+        return when {
+            dayTimeNorm < 0.16f -> "Dawn"
+            dayTimeNorm < 0.48f -> "Daylight"
+            dayTimeNorm < 0.68f -> "Golden Sunset"
+            dayTimeNorm < 0.90f -> "Nighttime"
+            else -> "Pre-Dawn"
+        }
+    }
+
+    private fun computeEffectiveAtmosphere(env: WeatherEnvironment) {
+        if (!autoDayNightCycle) {
+            System.arraycopy(env.skyZenith, 0, effZenith, 0, 3)
+            System.arraycopy(env.skyHorizon, 0, effHorizon, 0, 3)
+            System.arraycopy(env.sunColor, 0, effSunColor, 0, 3)
+            System.arraycopy(env.sunDir, 0, effSunDir, 0, 3)
+            System.arraycopy(env.ambientSky, 0, effAmbientSky, 0, 3)
+            System.arraycopy(env.ambientGround, 0, effAmbientGround, 0, 3)
+            System.arraycopy(env.fogColor, 0, effFogColor, 0, 3)
+            effHeadlightIntensity = env.headlightIntensity
+            effCloudStrength = if (env.rainIntensity > 0.2f) 0.92f else if (env.isNight) 0.25f else 0.72f
+            effStarStrength = if (env.isNight && env.rainIntensity < 0.2f) 0.95f else 0f
+        } else {
+            val dayEnv = WeatherEnvironment.ALPINE_DAY
+            val sunsetEnv = WeatherEnvironment.SUNSET
+            val nightEnv = WeatherEnvironment.NIGHT_NEON
+
+            val (a, b, alpha) = when {
+                dayTimeNorm < 0.25f -> Triple(nightEnv, dayEnv, dayTimeNorm / 0.25f)
+                dayTimeNorm < 0.52f -> Triple(dayEnv, sunsetEnv, (dayTimeNorm - 0.25f) / 0.27f)
+                dayTimeNorm < 0.74f -> Triple(sunsetEnv, nightEnv, (dayTimeNorm - 0.52f) / 0.22f)
+                else -> Triple(nightEnv, nightEnv, 0f)
+            }
+            val smoothT = alpha * alpha * (3f - 2f * alpha)
+            lerpVec3(effZenith, a.skyZenith, b.skyZenith, smoothT)
+            lerpVec3(effHorizon, a.skyHorizon, b.skyHorizon, smoothT)
+            lerpVec3(effSunColor, a.sunColor, b.sunColor, smoothT)
+            lerpVec3(effAmbientSky, a.ambientSky, b.ambientSky, smoothT)
+            lerpVec3(effAmbientGround, a.ambientGround, b.ambientGround, smoothT)
+            lerpVec3(effFogColor, a.fogColor, b.fogColor, smoothT)
+
+            val sunAngle = (dayTimeNorm - 0.1f) * (2f * PI.toFloat())
+            effSunDir[0] = cos(sunAngle) * 0.7f
+            effSunDir[1] = sin(sunAngle).coerceAtLeast(0.18f)
+            effSunDir[2] = -0.45f
+
+            effHeadlightIntensity = a.headlightIntensity + (b.headlightIntensity - a.headlightIntensity) * smoothT
+            if (env.rainIntensity > 0.2f) {
+                effHeadlightIntensity = maxOf(effHeadlightIntensity, env.headlightIntensity)
+                effCloudStrength = 0.92f
+                effStarStrength = 0f
+            } else {
+                val nightWeight = when {
+                    dayTimeNorm > 0.68f -> ((dayTimeNorm - 0.68f) / 0.12f).coerceIn(0f, 1f)
+                    dayTimeNorm < 0.18f -> (1f - dayTimeNorm / 0.18f).coerceIn(0f, 1f)
+                    else -> 0f
+                }
+                effCloudStrength = 0.72f - nightWeight * 0.45f
+                effStarStrength = nightWeight
+            }
+        }
+
+        if (physics.currentZone == WorldZone.TUNNEL) {
+            effHeadlightIntensity = maxOf(effHeadlightIntensity, 1.05f)
+        }
     }
 
     private fun updateChaseCamera(dt: Float, pose: CarPose) {
@@ -444,28 +568,32 @@ class GameGLRenderer(
         val speedNorm = (physics.getCurrentSpeedMs() / (pose.spec.topSpeedKmh / 3.6f)).coerceIn(0f, 1.2f)
 
         val targetFov = when {
-            pose.isNitroActive -> 70f
-            cameraMode == CameraMode.HOOD -> 66f
-            else -> 56f + speedNorm * 8f
+            pose.isNitroActive -> 71f
+            cameraMode == CameraMode.HOOD -> 68f
+            else -> 56f + speedNorm * 8.5f
         }
         currentFov += (targetFov - currentFov) * (6f * dt).coerceIn(0f, 1f)
 
+        val inTunnel = physics.currentZone == WorldZone.TUNNEL
         val desiredPos: Vec3
         val desiredLook: Vec3
         when (cameraMode) {
             CameraMode.CHASE -> {
                 val distBack = 6.4f + speedNorm * 0.9f
-                desiredPos = Vec3(pose.x - fwdX * distBack, pose.y + 2.45f, pose.z - fwdZ * distBack)
-                desiredLook = Vec3(pose.x + fwdX * 8.5f, pose.y + 0.95f, pose.z + fwdZ * 8.5f)
+                val camH = if (inTunnel) 2.15f else 2.55f
+                desiredPos = Vec3(pose.x - fwdX * distBack, pose.y + camH, pose.z - fwdZ * distBack)
+                desiredLook = Vec3(pose.x + fwdX * 8.5f, pose.y + 0.98f, pose.z + fwdZ * 8.5f)
             }
             CameraMode.FAR_CHASE -> {
                 val distBack = 9.0f + speedNorm * 1.2f
-                desiredPos = Vec3(pose.x - fwdX * distBack, pose.y + 3.45f, pose.z - fwdZ * distBack)
-                desiredLook = Vec3(pose.x + fwdX * 10.5f, pose.y + 1.05f, pose.z + fwdZ * 10.5f)
+                val camH = if (inTunnel) 2.55f else 3.55f
+                desiredPos = Vec3(pose.x - fwdX * distBack, pose.y + camH, pose.z - fwdZ * distBack)
+                desiredLook = Vec3(pose.x + fwdX * 10.5f, pose.y + 1.08f, pose.z + fwdZ * 10.5f)
             }
             CameraMode.HOOD -> {
-                desiredPos = Vec3(pose.x + fwdX * 0.55f, pose.y + 1.12f, pose.z + fwdZ * 0.55f)
-                desiredLook = Vec3(pose.x + fwdX * 20f, pose.y + 0.85f, pose.z + fwdZ * 20f)
+                // First-person cockpit/hood driving view looking over sculpted front aero fenders
+                desiredPos = Vec3(pose.x + fwdX * 0.25f, pose.y + 1.16f, pose.z + fwdZ * 0.25f)
+                desiredLook = Vec3(pose.x + fwdX * 22f, pose.y + 0.92f, pose.z + fwdZ * 22f)
             }
         }
 
@@ -489,7 +617,7 @@ class GameGLRenderer(
         }
     }
 
-    private fun drawSkyDome(camPos: Vec3, env: WeatherEnvironment) {
+    private fun drawSkyDome(camPos: Vec3) {
         GLES20.glDepthMask(false)
         skyShader.use()
         Matrix.setIdentityM(modelMatrix, 0)
@@ -499,8 +627,11 @@ class GameGLRenderer(
         GLES20.glUniformMatrix4fv(skyShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
         GLES20.glUniform3fv(skyShader.uniform("uSkyZenith"), 1, flashedZenith, 0)
         GLES20.glUniform3fv(skyShader.uniform("uSkyHorizon"), 1, flashedHorizon, 0)
-        GLES20.glUniform3fv(skyShader.uniform("uSunDir"), 1, env.sunDir, 0)
+        GLES20.glUniform3fv(skyShader.uniform("uSunDir"), 1, effSunDir, 0)
         GLES20.glUniform3fv(skyShader.uniform("uSunColor"), 1, flashedSunColor, 0)
+        GLES20.glUniform1f(skyShader.uniform("uTimeSec"), animClockSec)
+        GLES20.glUniform1f(skyShader.uniform("uCloudStrength"), effCloudStrength)
+        GLES20.glUniform1f(skyShader.uniform("uStarStrength"), effStarStrength)
 
         skyMesh.draw(skyShader.attr("aPosition"))
         GLES20.glDepthMask(true)
@@ -519,10 +650,10 @@ class GameGLRenderer(
         GLES20.glUniformMatrix4fv(roadShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(roadShader.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
         GLES20.glUniform3f(roadShader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
-        GLES20.glUniform3fv(roadShader.uniform("uSunDir"), 1, env.sunDir, 0)
+        GLES20.glUniform3fv(roadShader.uniform("uSunDir"), 1, effSunDir, 0)
         GLES20.glUniform3fv(roadShader.uniform("uSunColor"), 1, flashedSunColor, 0)
         GLES20.glUniform3fv(roadShader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
-        GLES20.glUniform3fv(roadShader.uniform("uAmbientGround"), 1, env.ambientGround, 0)
+        GLES20.glUniform3fv(roadShader.uniform("uAmbientGround"), 1, effAmbientGround, 0)
         GLES20.glUniform3fv(roadShader.uniform("uFogColor"), 1, flashedFogColor, 0)
         GLES20.glUniform1f(roadShader.uniform("uFogDensity"), env.fogDensity)
         GLES20.glUniform3f(roadShader.uniform("uCarPos"), playerPose.x, playerPose.y, playerPose.z)
@@ -532,7 +663,7 @@ class GameGLRenderer(
             0f,
             cos(playerPose.headingRad),
         )
-        GLES20.glUniform1f(roadShader.uniform("uHeadlightIntensity"), env.headlightIntensity)
+        GLES20.glUniform1f(roadShader.uniform("uHeadlightIntensity"), effHeadlightIntensity)
         GLES20.glUniform1f(roadShader.uniform("uWetness"), env.wetness)
         GLES20.glUniform1f(roadShader.uniform("uLightningFlash"), weatherEffects.lightningFlashIntensity)
 
@@ -540,6 +671,69 @@ class GameGLRenderer(
             roadShader.attr("aPosition"),
             roadShader.attr("aNormal"),
             roadShader.attr("aRoadCoord"),
+        )
+    }
+
+    private fun drawWaterMesh(mesh: WaterMesh, camPos: Vec3, env: WeatherEnvironment) {
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        waterShader.use()
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+        GLES20.glUniformMatrix4fv(waterShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(waterShader.uniform("uModelMatrix"), 1, false, modelMatrix, 0)
+        GLES20.glUniform3f(waterShader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
+        GLES20.glUniform3fv(waterShader.uniform("uSunDir"), 1, effSunDir, 0)
+        GLES20.glUniform3fv(waterShader.uniform("uSunColor"), 1, flashedSunColor, 0)
+        GLES20.glUniform3fv(waterShader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
+        GLES20.glUniform3fv(waterShader.uniform("uFogColor"), 1, flashedFogColor, 0)
+        GLES20.glUniform1f(waterShader.uniform("uFogDensity"), env.fogDensity)
+        GLES20.glUniform1f(waterShader.uniform("uTimeSec"), animClockSec)
+        GLES20.glUniform1f(waterShader.uniform("uLightningFlash"), weatherEffects.lightningFlashIntensity)
+
+        mesh.draw(waterShader.attr("aPosition"), waterShader.attr("aWaterCoord"))
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private fun drawCheckpointGate(
+        gate: CheckpointGate,
+        camPos: Vec3,
+        env: WeatherEnvironment,
+        paint: CarPaint,
+    ) {
+        val gateMesh = if (gate.isFinish) finishGateMesh else checkpointGateMesh
+        val headingDeg = atan2(gate.fwdX, gate.fwdZ) * 180f / PI.toFloat()
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, gate.x, gate.y, gate.z)
+        Matrix.rotateM(modelMatrix, 0, headingDeg, 0f, 1f, 0f)
+        drawSurfaceMesh(
+            mesh = gateMesh,
+            modelMat = modelMatrix,
+            camPos = camPos,
+            env = env,
+            paint = paint,
+            headlightIntensity = 1.1f,
+            brakeGlow = 0f,
+            isShowroomFloor = false,
+        )
+    }
+
+    private fun drawTrafficVehicle(pose: TrafficPose, camPos: Vec3, env: WeatherEnvironment) {
+        val mesh = trafficMeshes[pose.type] ?: return
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, pose.x, pose.y, pose.z)
+        Matrix.rotateM(modelMatrix, 0, (pose.headingRad * 180f / PI.toFloat()), 0f, 1f, 0f)
+        Matrix.rotateM(modelMatrix, 0, pose.rollDeg, 0f, 0f, 1f)
+        drawSurfaceMesh(
+            mesh = mesh,
+            modelMat = modelMatrix,
+            camPos = camPos,
+            env = env,
+            paint = pose.paint,
+            headlightIntensity = effHeadlightIntensity,
+            brakeGlow = if (pose.isBraking) 1.0f else 0.20f,
+            isShowroomFloor = false,
         )
     }
 
@@ -551,12 +745,10 @@ class GameGLRenderer(
     ) {
         val bodyMesh = carMeshes[pose.spec.id] ?: return
 
-        // Base car world transform
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, pose.x, pose.y, pose.z)
         Matrix.rotateM(modelMatrix, 0, (pose.headingRad * 180f / PI.toFloat()), 0f, 1f, 0f)
 
-        // Apply suspension pitch & roll to chassis only
         val bodyMatrix = FloatArray(16)
         System.arraycopy(modelMatrix, 0, bodyMatrix, 0, 16)
         Matrix.rotateM(bodyMatrix, 0, pose.pitchDeg, 1f, 0f, 0f)
@@ -564,7 +756,7 @@ class GameGLRenderer(
 
         val brakeGlow = if (pose.isBraking) 1.0f else 0.12f
         val activePaint = if (pose.isExploded) CarPaint.OBSIDIAN else pose.paint
-        val headLight = if (pose.isExploded) 0f else (garageHeadlightBoost ?: env.headlightIntensity)
+        val headLight = if (pose.isExploded) 0f else (garageHeadlightBoost ?: effHeadlightIntensity)
         val tailGlow = if (pose.isExploded) 0f else brakeGlow
 
         drawSurfaceMesh(
@@ -592,7 +784,6 @@ class GameGLRenderer(
             }
         }
 
-        // Draw 4 wheels anchored to base car transform
         val activeWheelMesh = wheelMeshes[pose.refit.wheels] ?: wheelMeshes[WheelStyle.ALLOY_SILVER] ?: return
         val trackHalfW = pose.spec.width * 0.435f
         val wheelBaseFront = pose.spec.length * 0.31f
@@ -643,10 +834,10 @@ class GameGLRenderer(
         GLES20.glUniformMatrix4fv(surfaceShader.uniform("uMvpMatrix"), 1, false, mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(surfaceShader.uniform("uModelMatrix"), 1, false, modelMat, 0)
         GLES20.glUniform3f(surfaceShader.uniform("uCameraPos"), camPos.x, camPos.y, camPos.z)
-        GLES20.glUniform3fv(surfaceShader.uniform("uSunDir"), 1, env.sunDir, 0)
+        GLES20.glUniform3fv(surfaceShader.uniform("uSunDir"), 1, effSunDir, 0)
         GLES20.glUniform3fv(surfaceShader.uniform("uSunColor"), 1, flashedSunColor, 0)
         GLES20.glUniform3fv(surfaceShader.uniform("uAmbientSky"), 1, flashedAmbientSky, 0)
-        GLES20.glUniform3fv(surfaceShader.uniform("uAmbientGround"), 1, env.ambientGround, 0)
+        GLES20.glUniform3fv(surfaceShader.uniform("uAmbientGround"), 1, effAmbientGround, 0)
         GLES20.glUniform3fv(surfaceShader.uniform("uFogColor"), 1, flashedFogColor, 0)
         GLES20.glUniform1f(surfaceShader.uniform("uFogDensity"), env.fogDensity)
         GLES20.glUniform3f(surfaceShader.uniform("uPaintColor"), paint.r, paint.g, paint.b)
@@ -662,12 +853,18 @@ class GameGLRenderer(
         )
     }
 
-    private fun updateLightningColors(env: WeatherEnvironment, flash: Float) {
-        lerpRgb(flashedZenith, env.skyZenith, 0.45f, 0.58f, 0.85f, flash * 0.78f)
-        lerpRgb(flashedHorizon, env.skyHorizon, 0.72f, 0.84f, 1.0f, flash * 0.82f)
-        lerpRgb(flashedSunColor, env.sunColor, 0.88f, 0.95f, 1.0f, flash * 0.88f)
-        lerpRgb(flashedAmbientSky, env.ambientSky, 0.70f, 0.82f, 0.98f, flash * 0.80f)
-        lerpRgb(flashedFogColor, env.fogColor, 0.48f, 0.60f, 0.78f, flash * 0.74f)
+    private fun updateLightningColors(flash: Float) {
+        lerpRgb(flashedZenith, effZenith, 0.45f, 0.58f, 0.85f, flash * 0.78f)
+        lerpRgb(flashedHorizon, effHorizon, 0.72f, 0.84f, 1.0f, flash * 0.82f)
+        lerpRgb(flashedSunColor, effSunColor, 0.88f, 0.95f, 1.0f, flash * 0.88f)
+        lerpRgb(flashedAmbientSky, effAmbientSky, 0.70f, 0.82f, 0.98f, flash * 0.80f)
+        lerpRgb(flashedFogColor, effFogColor, 0.48f, 0.60f, 0.78f, flash * 0.74f)
+    }
+
+    private fun lerpVec3(out: FloatArray, a: FloatArray, b: FloatArray, t: Float) {
+        out[0] = a[0] + (b[0] - a[0]) * t
+        out[1] = a[1] + (b[1] - a[1]) * t
+        out[2] = a[2] + (b[2] - a[2]) * t
     }
 
     private fun lerpRgb(out: FloatArray, src: FloatArray, tr: Float, tg: Float, tb: Float, t: Float) {

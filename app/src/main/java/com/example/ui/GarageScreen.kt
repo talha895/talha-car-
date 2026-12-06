@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -114,6 +115,7 @@ fun GarageScreen(
     onSelectLivery: (LiveryStyle) -> Unit,
     onUpgradePart: (String) -> Unit,
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
+    onToggleAutoDayNight: () -> Unit,
     onSelectRaceMode: (RaceMode) -> Unit,
     onCycleSteeringMode: () -> Unit,
     onToggleSound: () -> Unit,
@@ -174,6 +176,8 @@ fun GarageScreen(
                         onSelectLivery = onSelectLivery,
                         onUpgradePart = onUpgradePart,
                         onSelectEnvironment = onSelectEnvironment,
+                        onToggleAutoDayNight = onToggleAutoDayNight,
+                        onSelectRaceMode = onSelectRaceMode,
                         onStartRace = onStartRace,
                     )
                 } else {
@@ -190,6 +194,7 @@ fun GarageScreen(
                         onSelectLivery = onSelectLivery,
                         onUpgradePart = onUpgradePart,
                         onSelectEnvironment = onSelectEnvironment,
+                        onToggleAutoDayNight = onToggleAutoDayNight,
                         onSelectRaceMode = onSelectRaceMode,
                         onStartRace = onStartRace,
                     )
@@ -266,7 +271,7 @@ private fun GarageTopResourceBar(
 
                 Column {
                     Text(
-                        text = "STREET HD",
+                        text = "OPEN WORLD GT",
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         color = TextPrimary,
                     )
@@ -384,6 +389,8 @@ private fun LandscapeGarageLayout(
     onSelectLivery: (LiveryStyle) -> Unit,
     onUpgradePart: (String) -> Unit,
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
+    onToggleAutoDayNight: () -> Unit,
+    onSelectRaceMode: (RaceMode) -> Unit,
     onStartRace: () -> Unit,
 ) {
     Box(
@@ -426,7 +433,13 @@ private fun LandscapeGarageLayout(
                     StreetSpecPanel(spec = tunedSpec)
                     WeatherStrip(
                         selectedEnvironment = uiState.selectedEnvironment,
+                        autoDayNightCycle = uiState.autoDayNightCycle,
                         onSelectEnvironment = onSelectEnvironment,
+                        onToggleAutoDayNight = onToggleAutoDayNight,
+                    )
+                    RaceModeStrip(
+                        selectedMode = uiState.selectedRaceMode,
+                        onSelectRaceMode = onSelectRaceMode,
                     )
                 }
             }
@@ -529,6 +542,7 @@ private fun PortraitGarageLayout(
     onSelectLivery: (LiveryStyle) -> Unit,
     onUpgradePart: (String) -> Unit,
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
+    onToggleAutoDayNight: () -> Unit,
     onSelectRaceMode: (RaceMode) -> Unit,
     onStartRace: () -> Unit,
 ) {
@@ -605,48 +619,30 @@ private fun PortraitGarageLayout(
                     StreetSpecPanel(spec = tunedSpec)
                     WeatherStrip(
                         selectedEnvironment = uiState.selectedEnvironment,
+                        autoDayNightCycle = uiState.autoDayNightCycle,
                         onSelectEnvironment = onSelectEnvironment,
+                        onToggleAutoDayNight = onToggleAutoDayNight,
                     )
-                    // Quick Paint Swatches + Race Mode
+                    RaceModeStrip(
+                        selectedMode = uiState.selectedRaceMode,
+                        onSelectRaceMode = onSelectRaceMode,
+                    )
+                    // Quick Paint Swatches
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        ) {
-                            CarPaint.entries.forEach { paint ->
-                                val isSel = paint == uiState.selectedPaint
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(paint.uiColor)
-                                        .border(if (isSel) 2.dp else 1.dp, if (isSel) Color.White else CarbonBorder, CircleShape)
-                                        .clickable { onSelectPaint(paint) },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    val modes = RaceMode.entries
-                                    val next = modes[(modes.indexOf(uiState.selectedRaceMode) + 1) % modes.size]
-                                    onSelectRaceMode(next)
-                                },
-                            color = CarbonElevated,
-                            border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                text = uiState.selectedRaceMode.displayName.uppercase(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = TelemetryCyan,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        CarPaint.entries.forEach { paint ->
+                            val isSel = paint == uiState.selectedPaint
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(paint.uiColor)
+                                    .border(if (isSel) 2.dp else 1.dp, if (isSel) Color.White else CarbonBorder, CircleShape)
+                                    .clickable { onSelectPaint(paint) },
                             )
                         }
                     }
@@ -899,7 +895,9 @@ private fun SpecStatBar(
 @Composable
 private fun WeatherStrip(
     selectedEnvironment: WeatherEnvironment,
+    autoDayNightCycle: Boolean,
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
+    onToggleAutoDayNight: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -907,8 +905,35 @@ private fun WeatherStrip(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Surface(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggleAutoDayNight)
+                .testTag("day_night_cycle_button"),
+            shape = RoundedCornerShape(8.dp),
+            color = if (autoDayNightCycle) TelemetryCyan.copy(alpha = 0.22f) else CarbonElevated,
+            border = BorderStroke(1.dp, if (autoDayNightCycle) TelemetryCyan else CarbonBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Autorenew,
+                    contentDescription = "Toggle dynamic Day and Night cycle",
+                    tint = if (autoDayNightCycle) TelemetryCyan else TextSecondary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = if (autoDayNightCycle) "CYCLE ON" else "DAY/NIGHT",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (autoDayNightCycle) TelemetryCyan else TextSecondary,
+                )
+            }
+        }
         WeatherEnvironment.entries.forEach { env ->
-            val selected = env == selectedEnvironment
+            val selected = !autoDayNightCycle && env == selectedEnvironment
             val icon = when (env) {
                 WeatherEnvironment.SUNSET -> Icons.Default.WbTwilight
                 WeatherEnvironment.ALPINE_DAY -> Icons.Default.WbSunny
@@ -937,6 +962,39 @@ private fun WeatherStrip(
                         color = if (selected) TextPrimary else TextSecondary,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RaceModeStrip(
+    selectedMode: RaceMode,
+    onSelectRaceMode: (RaceMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RaceMode.entries.forEach { mode ->
+            val selected = mode == selectedMode
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onSelectRaceMode(mode) }
+                    .testTag("mode_${mode.name.lowercase()}"),
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) RacingCrimson.copy(alpha = 0.24f) else CarbonElevated,
+                border = BorderStroke(1.dp, if (selected) RacingCrimson else CarbonBorder),
+            ) {
+                Text(
+                    text = mode.displayName.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    color = if (selected) TextPrimary else TextSecondary,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                )
             }
         }
     }

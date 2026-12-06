@@ -8,6 +8,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.Pause
@@ -106,6 +109,7 @@ fun RacingHud(
     telemetry: TelemetryState,
     miniMapPoints: List<Pair<Float, Float>>,
     shortcutMapPoints: List<Pair<Float, Float>>,
+    connectorMapPoints: List<Pair<Float, Float>>,
     onSteerLeftChanged: (Boolean) -> Unit,
     onSteerRightChanged: (Boolean) -> Unit,
     onAnalogSteerChanged: (Float) -> Unit,
@@ -115,6 +119,7 @@ fun RacingHud(
     onNitroChanged: (Boolean) -> Unit,
     onCycleCamera: () -> Unit,
     onCycleWeather: () -> Unit,
+    onToggleAutoDayNight: () -> Unit,
     onCycleSteeringMode: () -> Unit,
     onToggleSound: () -> Unit,
     onPauseToggle: () -> Unit,
@@ -174,15 +179,20 @@ fun RacingHud(
                         }
                         Column {
                             Text(
-                                text = if (uiState.selectedRaceMode == RaceMode.FREE_DRIVE) "MODE" else "LAP",
+                                text = when {
+                                    uiState.selectedRaceMode == RaceMode.FREE_DRIVE -> "MODE"
+                                    uiState.selectedRaceMode.isSectorMission && telemetry.totalCheckpoints > 0 -> "CP"
+                                    else -> "LAP"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = TextSecondary,
                             )
                             Text(
-                                text = if (uiState.selectedRaceMode == RaceMode.FREE_DRIVE) {
-                                    "FREE"
-                                } else {
-                                    "${telemetry.currentLap}/${telemetry.totalLaps}"
+                                text = when {
+                                    uiState.selectedRaceMode == RaceMode.FREE_DRIVE -> "FREE"
+                                    uiState.selectedRaceMode.isSectorMission && telemetry.totalCheckpoints > 0 ->
+                                        "${telemetry.checkpointIndex}/${telemetry.totalCheckpoints}"
+                                    else -> "${telemetry.currentLap}/${telemetry.totalLaps}"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = TextPrimary,
@@ -191,22 +201,56 @@ fun RacingHud(
                     }
                 }
 
+                // Current Open-World Zone & Day/Night Phase Pill
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = CarbonVoid.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.45f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = "World zone",
+                            tint = TelemetryCyan,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = telemetry.currentZoneName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            color = TextPrimary,
+                        )
+                    }
+                }
+
                 TrackMiniMap(
                     trackPoints = miniMapPoints,
                     shortcutPoints = shortcutMapPoints,
+                    connectorPoints = connectorMapPoints,
                     playerX = telemetry.playerNormX,
                     playerZ = telemetry.playerNormZ,
                     playerHeadingRad = telemetry.playerHeadingRad,
                     rivalDots = telemetry.rivalMapDots,
-                    modifier = Modifier.size(if (isCompactPortrait) 78.dp else 94.dp),
+                    trafficDots = telemetry.trafficMapDots,
+                    nextCheckpointDot = telemetry.nextCheckpointMapDot,
+                    modifier = Modifier.size(if (isCompactPortrait) 82.dp else 98.dp),
                 )
             }
 
-            // Center: Live Lap Timer & Best Lap
+            // Center: Live Lap Timer & Best Lap + Day/Night Indicator
             Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onToggleAutoDayNight),
                 shape = RoundedCornerShape(14.dp),
                 color = CarbonVoid.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, CarbonBorder.copy(alpha = 0.8f)),
+                border = BorderStroke(
+                    1.dp,
+                    if (telemetry.isAutoDayNight) TelemetryCyan.copy(alpha = 0.7f) else CarbonBorder.copy(alpha = 0.8f),
+                ),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -220,9 +264,13 @@ fun RacingHud(
                         color = TextPrimary,
                     )
                     Text(
-                        text = "BEST ${formatLapTime(telemetry.bestLapTimeMs)}",
+                        text = if (isCompactPortrait) {
+                            telemetry.dayTimeLabel.uppercase()
+                        } else {
+                            "BEST ${formatLapTime(telemetry.bestLapTimeMs)} • ${telemetry.dayTimeLabel.uppercase()}"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = SolarAmber,
+                        color = if (telemetry.isAutoDayNight) TelemetryCyan else SolarAmber,
                     )
                 }
             }
@@ -238,6 +286,15 @@ fun RacingHud(
                     WeatherEnvironment.NIGHT_NEON -> Icons.Default.NightlightRound
                     WeatherEnvironment.RAINY_CITY -> Icons.Default.WaterDrop
                     WeatherEnvironment.THUNDER_STORM -> Icons.Default.Thunderstorm
+                }
+                if (!isCompactPortrait) {
+                    HudIconButton(
+                        icon = Icons.Default.Autorenew,
+                        contentDescription = "Toggle dynamic Day/Night cycle (${telemetry.dayTimeLabel})",
+                        tint = if (telemetry.isAutoDayNight) TelemetryCyan else TextSecondary,
+                        onClick = onToggleAutoDayNight,
+                        tag = "hud_day_night_button",
+                    )
                 }
                 HudIconButton(
                     icon = weatherIcon,
@@ -688,6 +745,13 @@ fun RacingHud(
                             style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp),
                             color = if (telemetry.finishPosition == 1) SolarAmber else TextPrimary,
                         )
+                        if (uiState.selectedRaceMode.isSectorMission) {
+                            Text(
+                                text = "${uiState.selectedRaceMode.displayName.uppercase()} FINISHED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TelemetryCyan,
+                            )
+                        }
                         if (telemetry.isNewRecord) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -860,10 +924,13 @@ private fun HudIconButton(
 private fun TrackMiniMap(
     trackPoints: List<Pair<Float, Float>>,
     shortcutPoints: List<Pair<Float, Float>>,
+    connectorPoints: List<Pair<Float, Float>>,
     playerX: Float,
     playerZ: Float,
     playerHeadingRad: Float,
     rivalDots: List<Pair<Float, Float>>,
+    trafficDots: List<Pair<Float, Float>>,
+    nextCheckpointDot: Pair<Float, Float>?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -900,7 +967,7 @@ private fun TrackMiniMap(
                 style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
             )
 
-            // Express Shortcut route shown in cyan
+            // Express Mountain Shortcut route shown in cyan
             if (shortcutPoints.size >= 2) {
                 val scPath = Path()
                 shortcutPoints.forEachIndexed { idx, (nx, nz) ->
@@ -915,11 +982,51 @@ private fun TrackMiniMap(
                 )
             }
 
-            // Rivals
+            // Cross-Highway Connector road shown in amber
+            if (connectorPoints.size >= 2) {
+                val connPath = Path()
+                connectorPoints.forEachIndexed { idx, (nx, nz) ->
+                    val px = nx * w
+                    val py = nz * h
+                    if (idx == 0) connPath.moveTo(px, py) else connPath.lineTo(px, py)
+                }
+                drawPath(
+                    path = connPath,
+                    color = SolarAmber.copy(alpha = 0.82f),
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+
+            // Active Next Checkpoint Beacon
+            if (nextCheckpointDot != null) {
+                val cx = nextCheckpointDot.first * w
+                val cy = nextCheckpointDot.second * h
+                drawCircle(
+                    color = TelemetryCyan.copy(alpha = 0.35f),
+                    radius = 5.5.dp.toPx(),
+                    center = Offset(cx, cy),
+                )
+                drawCircle(
+                    color = TelemetryCyan,
+                    radius = 2.8.dp.toPx(),
+                    center = Offset(cx, cy),
+                )
+            }
+
+            // AI Traffic vehicles (sedans/buses/trucks)
+            trafficDots.forEach { (tx, tz) ->
+                drawCircle(
+                    color = Color(0xFF94A3B8),
+                    radius = 2.1.dp.toPx(),
+                    center = Offset(tx * w, tz * h),
+                )
+            }
+
+            // Race Rivals
             rivalDots.forEach { (rx, rz) ->
                 drawCircle(
                     color = SolarAmber,
-                    radius = 3.5.dp.toPx(),
+                    radius = 3.4.dp.toPx(),
                     center = Offset(rx * w, rz * h),
                 )
             }

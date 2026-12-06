@@ -42,6 +42,7 @@ data class GameUiState(
     val steeringMode: SteeringMode = SteeringMode.BUTTONS,
     val cameraMode: CameraMode = CameraMode.CHASE,
     val soundEnabled: Boolean = true,
+    val autoDayNightCycle: Boolean = false,
     val bestLapMs: Long? = null,
     val isPaused: Boolean = false,
     val coins: Int = 48500,
@@ -149,6 +150,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 selectedRaceMode = saved.selectedRaceMode,
                 steeringMode = saved.steeringMode,
                 soundEnabled = saved.soundEnabled,
+                autoDayNightCycle = saved.autoDayNightCycle,
                 bestLapMs = saved.bestLapMs,
                 coins = saved.coins,
                 diamonds = saved.diamonds,
@@ -162,6 +164,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             renderer.previewPaint = saved.selectedPaint
             renderer.previewRefit = saved.refit
             renderer.environment = saved.selectedEnvironment
+            renderer.autoDayNightCycle = saved.autoDayNightCycle
             soundManager.setMuted(!saved.soundEnabled || _uiState.value.screen == AppScreen.GARAGE)
         }
     }
@@ -292,6 +295,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.saveSoundEnabled(newSound) }
     }
 
+    fun toggleAutoDayNight() {
+        val next = !_uiState.value.autoDayNightCycle
+        _uiState.value = _uiState.value.copy(autoDayNightCycle = next)
+        renderer.autoDayNightCycle = next
+        viewModelScope.launch { prefsRepo.saveAutoDayNight(next) }
+    }
+
     fun launchCareerEvent(event: CareerEvent) {
         activeAiPaceScale = event.aiPaceScale
         _uiState.value = _uiState.value.copy(
@@ -341,6 +351,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             isPaused = false,
         )
         soundManager.setMuted(!state.soundEnabled)
+        renderer.autoDayNightCycle = state.autoDayNightCycle
         renderer.requestRaceStart(
             spec = tunedSpec,
             paint = state.selectedPaint,

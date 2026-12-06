@@ -6,6 +6,8 @@ import com.example.model.CarPaint
 import com.example.model.CarSpec
 import com.example.model.ControlInputs
 import com.example.model.RaceMode
+import com.example.model.TrafficVehicleType
+import com.example.model.WorldZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -218,5 +220,39 @@ class CarPhysicsTest {
             }
         }
         assertTrue("Driving onto the 3D jump ramp at speed should launch the car high", sawAirborne)
+    }
+
+    @Test
+    fun openWorldNetwork_containsAllZonesConnectorsAndWaterfalls() {
+        val track = TrackSpline()
+        val zones = track.samples.map { it.zone }.toSet()
+        assertEquals(WorldZone.entries.toSet(), zones)
+        assertTrue("Cross-highway connector road must be generated", track.connectorSamples.size > 20)
+        assertTrue("Connector mini-map points must be populated", track.connectorMiniMapPoints.size > 5)
+        assertTrue("Open world should include cascading waterfalls", track.waterfalls.size >= 2)
+    }
+
+    @Test
+    fun trafficAndSectorMissions_spawnAndInitializeCheckpoints() {
+        val track = TrackSpline()
+        val physics = CarPhysicsEngine(track)
+        physics.resetSession(
+            spec = CarSpec.ALL.first(),
+            paint = CarPaint.CRIMSON,
+            mode = RaceMode.BRIDGE_RACE,
+            savedBestLapMs = null,
+        )
+
+        assertTrue("Traffic should spawn cars, buses, and trucks", physics.trafficVehicles.size >= 10)
+        val types = physics.trafficVehicles.map { it.type }.toSet()
+        assertTrue(types.contains(TrafficVehicleType.SEDAN))
+        assertTrue(types.contains(TrafficVehicleType.BUS))
+        assertTrue(types.contains(TrafficVehicleType.TRUCK))
+
+        val initial = physics.update(0.016f, ControlInputs())
+        assertTrue("Bridge race should publish multiple checkpoints", initial.totalCheckpoints >= 4)
+        assertEquals(0, initial.checkpointIndex)
+        assertTrue(initial.nextCheckpointMapDot != null)
+        assertTrue(initial.trafficMapDots.isNotEmpty())
     }
 }

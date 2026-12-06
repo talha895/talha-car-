@@ -7,6 +7,8 @@ import com.example.model.CarSpec
 import com.example.model.ControlInputs
 import com.example.model.RaceMode
 import com.example.model.TelemetryState
+import com.example.model.TrafficVehicleType
+import com.example.model.WorldZone
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -33,6 +35,17 @@ data class CarPose(
     val refit: CarRefit = CarRefit(),
 )
 
+data class TrafficPose(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val headingRad: Float,
+    val rollDeg: Float,
+    val type: TrafficVehicleType,
+    val paint: CarPaint,
+    val isBraking: Boolean,
+)
+
 class TrackBombState(
     val spawn: BombSpawn,
     var respawnTimer: Float = 0f,
@@ -57,6 +70,22 @@ class AiRacer(
     var isBraking = false
 }
 
+class TrafficVehicle(
+    val type: TrafficVehicleType,
+    val paint: CarPaint,
+    var trackDistance: Float,
+    val laneOffset: Float,
+    val cruiseSpeedMs: Float,
+) {
+    var x = 0f
+    var y = 0f
+    var z = 0f
+    var headingRad = 0f
+    var speedMs = cruiseSpeedMs
+    var rollDeg = 0f
+    var isBraking = false
+}
+
 class CarPhysicsEngine(
     private val track: TrackSpline,
 ) {
@@ -71,9 +100,9 @@ class CarPhysicsEngine(
         private set
     var velX = 0f
         private set
-    var velY = 0f
-        private set
     var velZ = 0f
+        private set
+    var velY = 0f
         private set
     var steerSmoothed = 0f
         private set
@@ -103,6 +132,8 @@ class CarPhysicsEngine(
         private set
     var isOnShortcut = false
         private set
+    var currentZone: WorldZone = WorldZone.CITY
+        private set
     var shakeIntensity = 0f
         private set
     @Volatile var wetGripFactor = 1.0f
@@ -112,12 +143,14 @@ class CarPhysicsEngine(
     private var alertTimer = 0f
     private var recentAlert: String? = null
     private var wasOnShortcut = false
+    private var wasOnConnector = false
+    private var lastZone: WorldZone = WorldZone.CITY
 
     val bombs: MutableList<TrackBombState> = track.bombSpawns.map { TrackBombState(it) }.toMutableList()
     private val pendingExplosions = mutableListOf<Vec3>()
     private val pendingSparks = mutableListOf<Vec3>()
 
-    // Race progress state
+    // Race progress & Checkpoints state
     var playerSpec: CarSpec = CarSpec.ALL.first()
         private set
     var playerPaint: CarPaint = CarPaint.CRIMSON
@@ -142,7 +175,11 @@ class CarPhysicsEngine(
     private var isWrongWay = false
     private var forwardTrackSigned = 0f
 
+    val checkpoints = mutableListOf<CheckpointGate>()
+    var nextCheckpointIdx = 0
+        private set
     val aiRacers = mutableListOf<AiRacer>()
+    val trafficVehicles = mutableListOf<TrafficVehicle>()
 
     var onLapCompleted: ((lapTimeMs: Long) -> Unit)? = null
     var onRaceFinished: ((position: Int, hasAi: Boolean) -> Unit)? = null
@@ -164,7 +201,7 @@ class CarPhysicsEngine(
         lastLapMs = null
         isNewRecord = false
 
-        val startDist = track.totalLength - 8f
+        val startDist = track.startDistanceForMode(mode)
         val startSample = track.interpolateAtDistance(startDist)
         val laneOffset = if (mode.hasAi) -2.4f else 0f
         val startPos = startSample.position + startSample.right * laneOffset
@@ -191,6 +228,9 @@ class CarPhysicsEngine(
         isAirborne = false
         isOnShortcut = false
         wasOnShortcut = false
+        wasOnConnector = false
+        currentZone = startSample.zone
+        lastZone = startSample.zone
         shakeIntensity = 0f
         wallHitCooldown = 0f
         carHitCooldown = 0f
@@ -202,7 +242,7 @@ class CarPhysicsEngine(
 
         trackHintIdx = startSample.index
         lastTrackDist = startSample.distance
-        totalProgressMeters = -8f
+        totalProgressMeters = if (!mode.isSectorMission) -8f else 0f
         currentLap = 1
         currentLapTimeMs = 0f
         totalRaceTimeMs = 0f
@@ -210,6 +250,10 @@ class CarPhysicsEngine(
         raceFinished = false
         finishPosition = 1
         isWrongWay = false
+
+        checkpoints.clear()
+        checkpoints.addAll(track.checkpointsForMode(mode))
+        nextCheckpointIdx = 0
 
         aiRacers.clear()
         if (mode.hasAi) {
@@ -225,13 +269,22 @@ class CarPhysicsEngine(
                 )
             }
             rivalConfigs.forEachIndexed { idx, (carId, rPaint, laneAndPace) ->
-                val d = (track.totalLength - 2f + idx * 7.5f) % track.totalLength
-                val s = track.interpolateAtDistance(d)
+                val rawD = if (mode.isSectorMission) {
+                    (startDist + 7f + idx * 7.5f) % track.totalLength
+                } else {
+                    (track.totalLength - 2f + idx * 7.5f) % track.totalLength
+                }
+                val s = track.interpolateAtDistance(rawD)
                 val p = s.position + s.right * laneAndPace.first
+                val initialProg = if (mode.isSectorMission) {
+                    7f + idx * 7.5f
+                } else {
+                    if (rawD > track.totalLength * 0.5f) rawD - track.totalLength else rawD
+                }
                 val ai = AiRacer(
                     spec = CarSpec.byId(carId),
                     paint = rPaint,
-                    trackDistance = d,
+                    trackDistance = rawD,
                     targetLaneOffset = laneAndPace.first,
                     baseSpeedFactor = laneAndPace.second.coerceIn(0.68f, 1.08f),
                 ).apply {
@@ -239,12 +292,65 @@ class CarPhysicsEngine(
                     y = p.y
                     z = p.z
                     headingRad = atan2(s.forward.x, s.forward.z)
-                    totalProgressMeters = if (d > track.totalLength * 0.5f) d - track.totalLength else d
+                    totalProgressMeters = initialProg
                 }
                 aiRacers.add(ai)
             }
         }
+
+        // Spawn 12 realistic AI Traffic vehicles (Cars, Buses & Trucks) cruising in right traffic lanes
+        // Placed at distances >= 240m from start line so initial start-straight tests stay unobstructed
+        trafficVehicles.clear()
+        val trafficBlueprints = listOf(
+            TrafficVehicleType.SEDAN to CarPaint.PEARL,
+            TrafficVehicleType.BUS to CarPaint.SOLAR_GOLD,
+            TrafficVehicleType.TRUCK to CarPaint.SAPPHIRE,
+            TrafficVehicleType.SEDAN to CarPaint.OBSIDIAN,
+            TrafficVehicleType.TRUCK to CarPaint.CRIMSON,
+            TrafficVehicleType.SEDAN to CarPaint.VENENO_GREEN,
+            TrafficVehicleType.BUS to CarPaint.SAPPHIRE,
+            TrafficVehicleType.SEDAN to CarPaint.PEARL,
+            TrafficVehicleType.TRUCK to CarPaint.PEARL,
+            TrafficVehicleType.SEDAN to CarPaint.NEON_PINK,
+            TrafficVehicleType.BUS to CarPaint.CRIMSON,
+            TrafficVehicleType.SEDAN to CarPaint.SOLAR_GOLD,
+        )
+        val totalTraffic = trafficBlueprints.size
+        val usableSpan = (track.totalLength - 320f).coerceAtLeast(500f)
+        for (k in 0 until totalTraffic) {
+            val (vType, vPaint) = trafficBlueprints[k]
+            val dist = (260f + (k.toFloat() / totalTraffic) * usableSpan) % track.totalLength
+            val sample = track.interpolateAtDistance(dist)
+            // Keep civilian traffic in right traffic lanes (+2.8m to +5.6m), leaving left side as dedicated Racing Lane!
+            val lane = when (vType) {
+                TrafficVehicleType.BUS, TrafficVehicleType.TRUCK -> 4.6f
+                TrafficVehicleType.SEDAN -> if (k % 2 == 0) 2.8f else 5.2f
+            }.coerceAtMost(sample.halfWidth - 1.8f)
+            val cruise = when (vType) {
+                TrafficVehicleType.SEDAN -> 19.5f
+                TrafficVehicleType.BUS -> 15.0f
+                TrafficVehicleType.TRUCK -> 13.8f
+            }
+            val pos = sample.position + sample.right * lane
+            trafficVehicles.add(
+                TrafficVehicle(
+                    type = vType,
+                    paint = vPaint,
+                    trackDistance = dist,
+                    laneOffset = lane,
+                    cruiseSpeedMs = cruise,
+                ).apply {
+                    x = pos.x
+                    y = pos.y
+                    z = pos.z
+                    headingRad = atan2(sample.forward.x, sample.forward.z)
+                }
+            )
+        }
     }
+
+    fun getActiveCheckpointGate(): CheckpointGate? =
+        if (nextCheckpointIdx in checkpoints.indices) checkpoints[nextCheckpointIdx] else null
 
     fun repairAndRespawn() {
         val sample = track.samples[trackHintIdx.coerceIn(track.samples.indices)]
@@ -261,6 +367,7 @@ class CarPhysicsEngine(
         isAirborne = false
         isOnShortcut = false
         wasOnShortcut = false
+        wasOnConnector = false
         wallHitCooldown = 0.5f
         carHitCooldown = 0.5f
         showAlert("CAR REPAIRED 100%", 1.6f)
@@ -310,10 +417,14 @@ class CarPhysicsEngine(
             stepPlayer(subDt, if (canDrive) inputs else ControlInputs())
             if (canDrive || countdownTimer <= 0.0f) {
                 stepAiRacers(subDt)
+                stepTrafficVehicles(subDt)
                 if (!isExploded) {
                     resolveCarCollisions()
                     checkBombCollisions()
                 }
+            } else {
+                // Even during countdown, allow ambient city/highway traffic to roll smoothly
+                stepTrafficVehicles(subDt)
             }
         }
 
@@ -329,6 +440,9 @@ class CarPhysicsEngine(
 
         val playerPosMap = track.normalizeToMap(posX, posZ)
         val rivalDots = aiRacers.map { track.normalizeToMap(it.x, it.z) }
+        val trafficDots = trafficVehicles.map { track.normalizeToMap(it.x, it.z) }
+        val activeCp = getActiveCheckpointGate()
+        val nextCpDot = activeCp?.let { track.normalizeToMap(it.x, it.z) }
         val positionRank = computeRank()
 
         val cdVal = when {
@@ -360,7 +474,7 @@ class CarPhysicsEngine(
             totalRaceTimeMs = totalRaceTimeMs.toLong(),
             isDrifting = isDrifting && speedMs > 10f && !isAirborne,
             isNitroActive = isNitroActive && !isExploded,
-            isWrongWay = isWrongWay && !isExploded,
+            isWrongWay = isWrongWay && !isExploded && !raceMode.isSectorMission,
             countdownValue = cdVal,
             raceFinished = raceFinished,
             finishPosition = finishPosition,
@@ -369,6 +483,11 @@ class CarPhysicsEngine(
             playerNormZ = playerPosMap.second,
             playerHeadingRad = headingRad,
             rivalMapDots = rivalDots,
+            trafficMapDots = trafficDots,
+            nextCheckpointMapDot = nextCpDot,
+            currentZoneName = currentZone.displayName,
+            checkpointIndex = nextCheckpointIdx,
+            totalCheckpoints = checkpoints.size,
         )
     }
 
@@ -405,7 +524,6 @@ class CarPhysicsEngine(
         val lateralSpeed = velX * rightX + velZ * rightZ
         forwardTrackSigned = forwardSpeed
 
-        // Smooth steering input interpolation
         val targetSteer = inputs.steer.coerceIn(-1f, 1f)
         val steerResponse = if (abs(targetSteer) > abs(steerSmoothed)) 9.5f else 12.0f
         steerSmoothed += (targetSteer - steerSmoothed) * (steerResponse * dt).coerceIn(0f, 1f)
@@ -415,7 +533,6 @@ class CarPhysicsEngine(
         val speedRatio = (speedAbs / maxSpeedMs).coerceIn(0f, 1.2f)
         val steerAuthority = (1.0f - speedRatio * 0.42f).coerceIn(0.45f, 1.0f)
 
-        // Nitro boost
         val wantsNitro = inputs.nitro && nitroFuel > 0.04f && inputs.throttle > 0.1f && !isExploded
         isNitroActive = wantsNitro
         if (wantsNitro) {
@@ -447,13 +564,17 @@ class CarPhysicsEngine(
 
         val mainProjPre = track.projectPoint(posX, posZ, trackHintIdx)
         val scProjPre = track.projectShortcut(posX, posZ)
+        val connProjPre = track.projectConnector(posX, posZ)
         val preOnShortcut = scProjPre.distanceSquared < (track.shortcutBarrierOffset + 1.2f) * (track.shortcutBarrierOffset + 1.2f) &&
             scProjPre.sample.t in 0.06f..0.94f
+        val preOnConnector = !preOnShortcut &&
+            connProjPre.distanceSquared < (track.connectorBarrierOffset + 1.2f) * (track.connectorBarrierOffset + 1.2f) &&
+            connProjPre.sample.t in 0.06f..0.94f
 
-        val offRoad = if (preOnShortcut) {
-            abs(scProjPre.lateralOffset) > track.shortcutHalfWidth + 0.6f
-        } else {
-            abs(mainProjPre.lateralOffset) > track.roadHalfWidth + 0.6f
+        val offRoad = when {
+            preOnShortcut -> abs(scProjPre.lateralOffset) > track.shortcutHalfWidth + 0.6f
+            preOnConnector -> abs(connProjPre.lateralOffset) > track.connectorHalfWidth + 0.6f
+            else -> abs(mainProjPre.lateralOffset) > mainProjPre.sample.halfWidth + 0.6f
         }
 
         val rollingDrag = when {
@@ -466,7 +587,6 @@ class CarPhysicsEngine(
         var newForwardSpeed = forwardSpeed + (accel - forwardSpeed * rollingDrag - aeroDrag) * dt
         newForwardSpeed = newForwardSpeed.coerceIn(-16f, effectiveMaxSpeed)
 
-        // Turning rate (reduced control authority while airborne)
         val airControl = if (isAirborne) 0.25f else 1.0f
         val moveFactor = (speedAbs / 5.5f).coerceIn(0f, 1f)
         val reverseSign = if (forwardSpeed < -0.5f) -1f else 1f
@@ -495,46 +615,75 @@ class CarPhysicsEngine(
         posX += velX * dt
         posZ += velZ * dt
 
-        // Road & Shortcut Corridor Projection
+        // Road, Shortcut & Cross-Highway Connector Corridor Projection
         val mainProj = track.projectPoint(posX, posZ, mainProjPre.sample.index)
         val scProj = track.projectShortcut(posX, posZ)
+        val connProj = track.projectConnector(posX, posZ)
         val onShortcutNow = scProj.distanceSquared < (track.shortcutBarrierOffset + 1.2f) * (track.shortcutBarrierOffset + 1.2f) &&
             scProj.sample.t in 0.06f..0.94f
+        val onConnectorNow = !onShortcutNow &&
+            connProj.distanceSquared < (track.connectorBarrierOffset + 1.2f) * (track.connectorBarrierOffset + 1.2f) &&
+            connProj.sample.t in 0.06f..0.94f
 
-        isOnShortcut = onShortcutNow
+        isOnShortcut = onShortcutNow || onConnectorNow
         if (onShortcutNow && !wasOnShortcut) {
             showAlert("EXPRESS SHORTCUT!", 1.5f)
+        } else if (onConnectorNow && !wasOnConnector) {
+            showAlert("HIGHWAY CONNECTOR!", 1.5f)
         }
         wasOnShortcut = onShortcutNow
+        wasOnConnector = onConnectorNow
 
         trackHintIdx = mainProj.sample.index
         var groundY: Float
-        var activeSample: TrackSample
+        val activeSample: TrackSample
 
-        if (onShortcutNow) {
-            activeSample = scProj.sample
-            groundY = activeSample.position.y
-            val maxScLat = track.shortcutBarrierOffset - playerSpec.width * 0.52f
-            if (abs(scProj.lateralOffset) > maxScLat) {
-                val sign = if (scProj.lateralOffset > 0f) 1f else -1f
-                val clamped = activeSample.position + activeSample.right * (sign * maxScLat)
-                posX = clamped.x
-                posZ = clamped.z
-                handleBarrierImpact(activeSample.right, sign)
-            }
-        } else {
-            activeSample = mainProj.sample
-            groundY = activeSample.position.y
-            val maxMainLat = track.barrierOffset - playerSpec.width * 0.52f
-            if (abs(mainProj.lateralOffset) > maxMainLat) {
-                val sign = if (mainProj.lateralOffset > 0f) 1f else -1f
-                // Do not block car when entering/exiting the shortcut junction!
-                if (!track.isMainBarrierOpenAt(activeSample.index, sign)) {
-                    val clamped = activeSample.position + activeSample.right * (sign * maxMainLat)
+        when {
+            onShortcutNow -> {
+                activeSample = scProj.sample
+                groundY = activeSample.position.y
+                val maxScLat = track.shortcutBarrierOffset - playerSpec.width * 0.52f
+                if (abs(scProj.lateralOffset) > maxScLat) {
+                    val sign = if (scProj.lateralOffset > 0f) 1f else -1f
+                    val clamped = activeSample.position + activeSample.right * (sign * maxScLat)
                     posX = clamped.x
                     posZ = clamped.z
                     handleBarrierImpact(activeSample.right, sign)
                 }
+            }
+            onConnectorNow -> {
+                activeSample = connProj.sample
+                groundY = activeSample.position.y
+                val maxConnLat = track.connectorBarrierOffset - playerSpec.width * 0.52f
+                if (abs(connProj.lateralOffset) > maxConnLat) {
+                    val sign = if (connProj.lateralOffset > 0f) 1f else -1f
+                    val clamped = activeSample.position + activeSample.right * (sign * maxConnLat)
+                    posX = clamped.x
+                    posZ = clamped.z
+                    handleBarrierImpact(activeSample.right, sign)
+                }
+            }
+            else -> {
+                activeSample = mainProj.sample
+                groundY = activeSample.position.y
+                val maxMainLat = track.barrierOffsetAt(activeSample) - playerSpec.width * 0.52f
+                if (abs(mainProj.lateralOffset) > maxMainLat) {
+                    val sign = if (mainProj.lateralOffset > 0f) 1f else -1f
+                    if (!track.isMainBarrierOpenAt(activeSample.index, sign)) {
+                        val clamped = activeSample.position + activeSample.right * (sign * maxMainLat)
+                        posX = clamped.x
+                        posZ = clamped.z
+                        handleBarrierImpact(activeSample.right, sign)
+                    }
+                }
+            }
+        }
+
+        currentZone = activeSample.zone
+        if (currentZone != lastZone) {
+            lastZone = currentZone
+            if (!isOnShortcut && recentAlert == null) {
+                showAlert(currentZone.displayName.uppercase(), 1.5f)
             }
         }
 
@@ -587,21 +736,21 @@ class CarPhysicsEngine(
 
         isAirborne = (posY - groundY) > 0.45f && !onRampSlope
 
-        // Wrong-way check
         val fwdDotTrack = nFwdX * activeSample.forward.x + nFwdZ * activeSample.forward.z
         isWrongWay = fwdDotTrack < -0.35f && speedAbs > 4f
 
-        // Smooth lap progress (maps shortcut progress seamlessly across main circuit)
-        val mappedDist = if (onShortcutNow) {
-            track.shortcutEntryDist + scProj.sample.t * (track.shortcutExitDist - track.shortcutEntryDist)
-        } else {
-            mainProj.sample.distance
+        // Smooth lap / sector progress tracking
+        val mappedDist = when {
+            onShortcutNow -> track.shortcutEntryDist + scProj.sample.t * (track.shortcutExitDist - track.shortcutEntryDist)
+            onConnectorNow -> track.samples[track.connectorEntryMainIdx].distance +
+                connProj.sample.t * (track.samples[track.connectorExitMainIdx].distance - track.samples[track.connectorEntryMainIdx].distance)
+            else -> mainProj.sample.distance
         }
 
         var deltaDist = mappedDist - lastTrackDist
         if (deltaDist < -track.totalLength * 0.5f) {
             deltaDist += track.totalLength
-            if (totalProgressMeters > track.totalLength * 0.60f && !raceFinished) {
+            if (!raceMode.isSectorMission && totalProgressMeters > track.totalLength * 0.60f && !raceFinished) {
                 val completedLapMs = currentLapTimeMs.toLong()
                 if (completedLapMs > 4000L) {
                     lastLapMs = completedLapMs
@@ -626,7 +775,32 @@ class CarPhysicsEngine(
         totalProgressMeters += deltaDist
         lastTrackDist = mappedDist
 
-        // Visual pitch & roll (including mid-air & ramp incline pitch!)
+        // Sector Checkpoint Gate progression for City / Bridge / Highway / Mountain Races
+        if (raceMode.isSectorMission && !raceFinished && nextCheckpointIdx in checkpoints.indices) {
+            val cp = checkpoints[nextCheckpointIdx]
+            val dxCp = posX - cp.x
+            val dzCp = posZ - cp.z
+            val alongCp = dxCp * cp.fwdX + dzCp * cp.fwdZ
+            val latCp = abs(dxCp * cp.rightX + dzCp * cp.rightZ)
+            val passedGate = (alongCp in -2.5f..8.0f && latCp <= cp.halfWidth + 2.5f && abs(posY - cp.y) < 5.0f) ||
+                (!onShortcutNow && !onConnectorNow && mainProj.sample.distance >= cp.distance && abs(mainProj.sample.distance - cp.distance) < 42f)
+            if (passedGate) {
+                nextCheckpointIdx++
+                if (nextCheckpointIdx >= checkpoints.size) {
+                    raceFinished = true
+                    finishPosition = computeRank()
+                    val finishTimeMs = totalRaceTimeMs.toLong()
+                    if (finishTimeMs > 4000L && (bestLapMs == null || finishTimeMs < bestLapMs!!)) {
+                        bestLapMs = finishTimeMs
+                        isNewRecord = true
+                    }
+                    onRaceFinished?.invoke(finishPosition, raceMode.hasAi)
+                } else {
+                    showAlert("CHECKPOINT $nextCheckpointIdx / ${checkpoints.size}", 1.2f)
+                }
+            }
+        }
+
         val targetPitch = when {
             isAirborne -> (-velY * 1.45f).coerceIn(-24f, 18f)
             onRampSlope -> -13.5f
@@ -708,6 +882,41 @@ class CarPhysicsEngine(
         }
     }
 
+    private fun stepTrafficVehicles(dt: Float) {
+        for (i in trafficVehicles.indices) {
+            val tv = trafficVehicles[i]
+            // Gentle following distance check against slower vehicles ahead in same traffic band
+            var targetSpeed = tv.cruiseSpeedMs
+            tv.isBraking = false
+            for (j in trafficVehicles.indices) {
+                if (i == j) continue
+                val other = trafficVehicles[j]
+                if (abs(other.laneOffset - tv.laneOffset) < 2.2f) {
+                    var gap = other.trackDistance - tv.trackDistance
+                    if (gap < 0f) gap += track.totalLength
+                    if (gap in 1f..22f && other.speedMs < targetSpeed) {
+                        targetSpeed = other.speedMs * 0.92f
+                        tv.isBraking = true
+                    }
+                }
+            }
+            tv.speedMs += (targetSpeed - tv.speedMs) * (2.5f * dt).coerceIn(0f, 1f)
+            tv.trackDistance = (tv.trackDistance + tv.speedMs * dt) % track.totalLength
+
+            val sample = track.interpolateAtDistance(tv.trackDistance)
+            val clampedLane = tv.laneOffset.coerceAtMost(sample.halfWidth - 1.6f)
+            val targetPos = sample.position + sample.right * clampedLane
+            tv.x += (targetPos.x - tv.x) * (10f * dt).coerceIn(0f, 1f)
+            tv.y += (targetPos.y - tv.y) * (12f * dt).coerceIn(0f, 1f)
+            tv.z += (targetPos.z - tv.z) * (10f * dt).coerceIn(0f, 1f)
+
+            val desiredHeading = atan2(sample.forward.x, sample.forward.z)
+            val hDiff = normalizeAngle(desiredHeading - tv.headingRad)
+            tv.headingRad += hDiff * (7f * dt).coerceIn(0f, 1f)
+            tv.rollDeg = (-hDiff * 4f).coerceIn(-2.5f, 2.5f)
+        }
+    }
+
     private fun resolveCarCollisions() {
         val radius = 2.45f
         for (ai in aiRacers) {
@@ -740,6 +949,43 @@ class CarPhysicsEngine(
                         carHitCooldown = 0.65f
                         shakeIntensity = max(shakeIntensity, 0.22f)
                         pendingSparks.add(Vec3((posX + ai.x) * 0.5f, posY + 0.6f, (posZ + ai.z) * 0.5f))
+                    }
+                }
+            }
+        }
+
+        // Solid Traffic Vehicle Collisions (Sedan, Bus, Truck)
+        for (tv in trafficVehicles) {
+            if (abs(posY - tv.y) > 2.2f) continue
+            val dx = posX - tv.x
+            val dz = posZ - tv.z
+            val tRadius = when (tv.type) {
+                TrafficVehicleType.SEDAN -> 2.35f
+                TrafficVehicleType.BUS, TrafficVehicleType.TRUCK -> 3.35f
+            }
+            val distSq = dx * dx + dz * dz
+            if (distSq < tRadius * tRadius && distSq > 1e-4f) {
+                val dist = sqrt(distSq)
+                val nx = dx / dist
+                val nz = dz / dist
+                val overlap = tRadius - dist
+                posX += nx * overlap * 0.85f
+                posZ += nz * overlap * 0.85f
+
+                val relDot = velX * nx + velZ * nz
+                if (relDot < 0f) {
+                    val impact = abs(relDot)
+                    velX -= nx * relDot * 1.25f
+                    velZ -= nz * relDot * 1.25f
+                    velX *= 0.82f
+                    velZ *= 0.82f
+
+                    if (impact > 3.0f && carHitCooldown <= 0f) {
+                        val dmg = ((impact - 2.2f) * 0.34f).toInt().coerceIn(3, 8)
+                        applyDamage(dmg, "TRAFFIC HIT -$dmg%")
+                        carHitCooldown = 0.65f
+                        shakeIntensity = max(shakeIntensity, 0.32f)
+                        pendingSparks.add(Vec3((posX + tv.x) * 0.5f, posY + 0.7f, (posZ + tv.z) * 0.5f))
                     }
                 }
             }
@@ -817,6 +1063,19 @@ class CarPhysicsEngine(
             isOnFire = false,
             paint = ai.paint,
             spec = ai.spec,
+        )
+    }
+
+    fun getTrafficPoses(): List<TrafficPose> = trafficVehicles.map { tv ->
+        TrafficPose(
+            x = tv.x,
+            y = tv.y,
+            z = tv.z,
+            headingRad = tv.headingRad,
+            rollDeg = tv.rollDeg,
+            type = tv.type,
+            paint = tv.paint,
+            isBraking = tv.isBraking,
         )
     }
 

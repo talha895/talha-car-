@@ -30,6 +30,7 @@ data class SavedGameSettings(
     val selectedRaceMode: RaceMode = RaceMode.RACE_3_LAPS,
     val steeringMode: SteeringMode = SteeringMode.BUTTONS,
     val soundEnabled: Boolean = true,
+    val autoDayNightCycle: Boolean = false,
     val bestLapMs: Long? = null,
     val coins: Int = 48500,
     val diamonds: Int = 120,
@@ -48,6 +49,7 @@ class GamePreferencesRepository(private val context: Context) {
         val SELECTED_MODE = stringPreferencesKey("selected_mode")
         val STEERING_MODE = stringPreferencesKey("steering_mode")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val AUTO_DAY_NIGHT = booleanPreferencesKey("auto_day_night")
         val BEST_LAP_MS = longPreferencesKey("best_lap_ms")
         val COINS = intPreferencesKey("coins")
         val DIAMONDS = intPreferencesKey("diamonds")
@@ -77,6 +79,7 @@ class GamePreferencesRepository(private val context: Context) {
             steeringMode = prefs[Keys.STEERING_MODE]?.let { runCatching { SteeringMode.valueOf(it) }.getOrNull() }
                 ?: SteeringMode.BUTTONS,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+            autoDayNightCycle = prefs[Keys.AUTO_DAY_NIGHT] ?: false,
             bestLapMs = prefs[Keys.BEST_LAP_MS],
             coins = prefs[Keys.COINS] ?: 48500,
             diamonds = prefs[Keys.DIAMONDS] ?: 120,
@@ -124,6 +127,10 @@ class GamePreferencesRepository(private val context: Context) {
 
     suspend fun saveSoundEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SOUND_ENABLED] = enabled }
+    }
+
+    suspend fun saveAutoDayNight(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_DAY_NIGHT] = enabled }
     }
 
     suspend fun saveCurrencyAndStats(

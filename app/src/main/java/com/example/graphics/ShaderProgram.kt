@@ -234,10 +234,10 @@ object ShaderSources {
         uniform mat4 uModelMatrix;
         attribute vec3 aPosition;
         attribute vec3 aNormal;
-        attribute vec2 aRoadCoord;
+        attribute vec3 aRoadCoord;
         varying vec3 vWorldPos;
         varying vec3 vWorldNormal;
-        varying vec2 vRoadCoord;
+        varying vec3 vRoadCoord;
 
         void main() {
             vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
@@ -265,7 +265,7 @@ object ShaderSources {
 
         varying vec3 vWorldPos;
         varying vec3 vWorldNormal;
-        varying vec2 vRoadCoord;
+        varying vec3 vRoadCoord;
 
         float hash21(vec2 p) {
             p = fract(p * vec2(234.34, 435.345));
@@ -279,49 +279,73 @@ object ShaderSources {
             vec3 L = normalize(uSunDir);
             vec3 H = normalize(L + V);
 
-            float u = vRoadCoord.x; // -1.0 .. +1.0 across asphalt
-            float v = vRoadCoord.y; // distance along street in meters
+            float u = vRoadCoord.x;      // -1.0 .. +1.0 across asphalt
+            float v = vRoadCoord.y;      // distance along street in meters
+            float zoneKind = vRoadCoord.z; // 0=City, 1=Highway, 2=Bridge, 3=Mountain/Tunnel
 
-            // Multi-scale procedural urban asphalt aggregate grain
+            // Multi-scale procedural asphalt aggregate grain
             float grain1 = hash21(floor(vWorldPos.xz * 8.0));
             float grain2 = hash21(floor(vWorldPos.xz * 24.0));
             float grain = (grain1 * 0.6 + grain2 * 0.4) - 0.5;
 
-            vec3 asphalt = vec3(0.105, 0.112, 0.128) + vec3(grain * 0.036);
+            vec3 baseTint = vec3(0.105, 0.112, 0.128);
+            if (zoneKind > 1.5 && zoneKind < 2.5) {
+                // Bridge concrete-steel deck
+                baseTint = vec3(0.145, 0.152, 0.168);
+                float joint = 1.0 - smoothstep(0.0, 0.18, abs(fract(v / 18.0) - 0.5));
+                baseTint -= vec3(0.035) * joint;
+            } else if (zoneKind >= 2.5) {
+                // Mountain granite asphalt
+                baseTint = vec3(0.120, 0.122, 0.132);
+            }
+            vec3 asphalt = baseTint + vec3(grain * 0.036);
 
-            // Darker worn rubber tire tracks in both city lanes
-            float trackLeft = exp(-pow((u + 0.46) * 5.2, 2.0));
-            float trackRight = exp(-pow((u - 0.46) * 5.2, 2.0));
-            asphalt *= (1.0 - (trackLeft + trackRight) * 0.15);
+            // Darker worn tire tracks in lanes
+            float trackLeft = exp(-pow((u + 0.52) * 4.8, 2.0));
+            float trackRight = exp(-pow((u - 0.46) * 4.8, 2.0));
+            asphalt *= (1.0 - (trackLeft + trackRight) * 0.14);
 
-            // Crisp white outer lane edge lines
-            float edgeLine = smoothstep(0.90, 0.92, abs(u)) * (1.0 - smoothstep(0.955, 0.975, abs(u)));
-            asphalt = mix(asphalt, vec3(0.88, 0.90, 0.92), edgeLine);
+            // Dedicated Racing Lane highlight on left side on Highway & City Express
+            if (zoneKind > 0.5 && zoneKind < 1.5 && u < -0.05 && u > -0.90) {
+                asphalt = mix(asphalt, vec3(0.085, 0.100, 0.125), 0.35);
+                // Crisp racing shoulder chevron marker near left racing lane outer edge
+                float raceEdge = smoothstep(0.84, 0.87, -u) * (1.0 - smoothstep(0.90, 0.92, -u));
+                float chev = step(0.5, fract(v * 0.28));
+                vec3 chevCol = mix(vec3(0.92, 0.22, 0.26), vec3(0.94, 0.95, 0.97), chev);
+                asphalt = mix(asphalt, chevCol, raceEdge * 0.88);
+            }
 
-            // Urban double-amber center divider + side lane dashes
+            // Crisp white outer edge lines
+            float edgeLine = smoothstep(0.91, 0.93, abs(u)) * (1.0 - smoothstep(0.96, 0.98, abs(u)));
+            asphalt = mix(asphalt, vec3(0.90, 0.92, 0.94), edgeLine);
+
+            // Double-yellow center divider separating Traffic vs Racing direction
             float doubleYellow = (1.0 - smoothstep(0.012, 0.022, abs(abs(u) - 0.026)));
-            asphalt = mix(asphalt, vec3(0.94, 0.76, 0.22), doubleYellow * 0.88);
+            asphalt = mix(asphalt, vec3(0.96, 0.78, 0.20), doubleYellow * 0.92);
 
-            float dashMask = step(0.45, fract(v * 0.08));
+            // White dashed lane dividers (2 traffic lanes on right + 2 racing/fast lanes on left)
+            float dashMask = step(0.45, fract(v * 0.085));
             float subLaneDash = (1.0 - smoothstep(0.014, 0.024, abs(abs(u) - 0.48))) * dashMask;
-            asphalt = mix(asphalt, vec3(0.86, 0.88, 0.90), subLaneDash * 0.72);
+            asphalt = mix(asphalt, vec3(0.88, 0.90, 0.93), subLaneDash * 0.78);
 
-            // Urban Zebra Pedestrian Crosswalks every 135m
-            float crossPhase = mod(v + 35.0, 135.0);
-            if (crossPhase < 4.2 && abs(u) < 0.88) {
-                float stripe = step(0.46, fract((u + 1.0) * 6.0));
-                asphalt = mix(asphalt, vec3(0.90, 0.91, 0.93), stripe * 0.85);
+            // Urban Zebra Pedestrian Crosswalks in City every 145m
+            if (zoneKind < 0.5) {
+                float crossPhase = mod(v + 35.0, 145.0);
+                if (crossPhase < 4.2 && abs(u) < 0.88) {
+                    float stripe = step(0.46, fract((u + 1.0) * 6.0));
+                    asphalt = mix(asphalt, vec3(0.90, 0.91, 0.93), stripe * 0.85);
+                }
             }
 
             // Start/Finish checkered line near v = 0..3.6m
-            if (v < 3.6 && abs(u) < 0.89) {
+            if (v >= 0.0 && v < 3.6 && abs(u) < 0.90) {
                 float cx = floor((u + 1.0) * 8.0);
                 float cz = floor(v * 1.4);
                 float checker = mod(cx + cz, 2.0);
                 asphalt = mix(vec3(0.08), vec3(0.95), checker);
             }
 
-            // Lighting + urban wet-asphalt puddles & specular sheen
+            // Wet asphalt puddles & specular sheen
             float puddleNoise = hash21(floor(vWorldPos.xz * 0.16));
             float puddle = smoothstep(0.50, 0.88, puddleNoise) * uWetness;
             asphalt *= mix(1.0, 0.68, uWetness * 0.85 + puddle * 0.25);
@@ -331,7 +355,6 @@ object ShaderSources {
             float ndotl = max(dot(N, L), 0.0);
             vec3 diffuse = asphalt * uSunColor * ndotl * 0.95;
 
-            // Lightning sky flash reflection on wet road
             if (uLightningFlash > 0.01) {
                 diffuse += asphalt * vec3(0.70, 0.85, 1.0) * uLightningFlash * (0.65 + puddle * 0.85);
             }
@@ -341,19 +364,17 @@ object ShaderSources {
             float specPow = mix(40.0, 110.0, clamp(uWetness * 0.6 + puddle * 0.5, 0.0, 1.0));
             vec3 specular = (uSunColor + vec3(0.65, 0.82, 1.0) * uLightningFlash * 1.3) * pow(ndoth, specPow) * wetSheen;
 
-            // Wet mirror-like sky tint inside puddles
             if (puddle > 0.05) {
                 float viewAngle = pow(1.0 - max(dot(N, V), 0.0), 2.2);
                 ambient += uAmbientSky * puddle * (0.28 + viewAngle * 0.75);
             }
 
-            // Player car dynamic headlight cone illumination on city road
             vec3 toRoad = vWorldPos - uCarPos;
             float roadDist = length(toRoad);
-            if (roadDist < 46.0 && uHeadlightIntensity > 0.05) {
+            if (roadDist < 48.0 && uHeadlightIntensity > 0.05) {
                 vec3 dirToRoad = toRoad / max(roadDist, 0.001);
                 float cone = smoothstep(0.75, 0.96, dot(dirToRoad, normalize(uCarForward)));
-                float atten = (1.0 - smoothstep(4.0, 46.0, roadDist));
+                float atten = (1.0 - smoothstep(4.0, 48.0, roadDist));
                 float wetBoost = 1.0 + uWetness * 0.45;
                 diffuse += vec3(1.0, 0.95, 0.82) * cone * atten * uHeadlightIntensity * 1.05 * wetBoost;
             }
@@ -365,6 +386,83 @@ object ShaderSources {
             vec3 finalColor = mix(uFogColor, lit, fogFactor);
 
             gl_FragColor = vec4(finalColor, 1.0);
+        }
+    """.trimIndent()
+
+    val WATER_VERTEX = """
+        uniform mat4 uMvpMatrix;
+        uniform mat4 uModelMatrix;
+        attribute vec3 aPosition;
+        attribute vec3 aWaterCoord;
+        varying vec3 vWorldPos;
+        varying vec3 vWaterCoord;
+
+        void main() {
+            vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
+            vWorldPos = worldPos.xyz;
+            vWaterCoord = aWaterCoord;
+            gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+        }
+    """.trimIndent()
+
+    val WATER_FRAGMENT = """
+        precision highp float;
+        uniform vec3 uCameraPos;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uAmbientSky;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+        uniform float uTimeSec;
+        uniform float uLightningFlash;
+
+        varying vec3 vWorldPos;
+        varying vec3 vWaterCoord;
+
+        void main() {
+            vec3 V = normalize(uCameraPos - vWorldPos);
+            vec3 L = normalize(uSunDir);
+
+            float isWaterfall = vWaterCoord.z;
+
+            if (isWaterfall > 0.5) {
+                // Cascading animated 3D alpine waterfall with sunlit aerated white foam
+                float fallV = vWaterCoord.y - uTimeSec * 2.4;
+                float strand1 = sin(vWaterCoord.x * 16.0 + fallV * 9.0) * 0.5 + 0.5;
+                float strand2 = sin(vWaterCoord.x * 29.0 - fallV * 14.0) * 0.5 + 0.5;
+                float foam = smoothstep(0.35, 0.92, strand1 * 0.55 + strand2 * 0.45);
+                float baseSpray = 1.0 - smoothstep(0.0, 0.18, vWaterCoord.y);
+                float topLip = smoothstep(0.86, 1.0, vWaterCoord.y);
+
+                vec3 aquaBody = mix(vec3(0.14, 0.52, 0.72), vec3(0.88, 0.96, 1.0), clamp(foam * 0.85 + baseSpray + topLip * 0.6, 0.0, 1.0));
+                vec3 lit = aquaBody * (uAmbientSky * 0.85 + uSunColor * 0.65 + vec3(0.45) * uLightningFlash);
+                float camDist = length(uCameraPos - vWorldPos);
+                float fogFactor = clamp(exp(-pow(camDist * uFogDensity, 1.50)), 0.0, 1.0);
+                gl_FragColor = vec4(mix(uFogColor, lit, fogFactor), 0.90);
+                return;
+            }
+
+            // Shimmering open-world bay, ocean & canyon river water
+            vec2 p = vWorldPos.xz;
+            float w1 = sin(p.x * 0.19 + uTimeSec * 1.45) * cos(p.y * 0.16 - uTimeSec * 1.15);
+            float w2 = sin((p.x + p.y) * 0.34 - uTimeSec * 2.10);
+            vec3 N = normalize(vec3((w1 + w2) * 0.08, 1.0, (w1 - w2) * 0.08));
+
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+            vec3 deepWater = vec3(0.03, 0.16, 0.28) * (0.65 + uAmbientSky.b * 0.65);
+            vec3 shallowReflect = mix(uFogColor * 0.85, uAmbientSky * 1.35 + uSunColor * 0.25, 0.55);
+            vec3 waterColor = mix(deepWater, shallowReflect, clamp(0.18 + fresnel * 0.85, 0.0, 0.94));
+
+            vec3 H = normalize(L + V);
+            float sparkle = pow(max(dot(N, H), 0.0), 110.0) * 1.65;
+            waterColor += uSunColor * sparkle;
+            waterColor += vec3(0.65, 0.82, 1.0) * uLightningFlash * (0.35 + sparkle * 0.4);
+
+            float camDist = length(uCameraPos - vWorldPos);
+            float fogFactor = clamp(exp(-pow(camDist * uFogDensity, 1.50)), 0.0, 1.0);
+            vec3 finalColor = mix(uFogColor, waterColor, fogFactor);
+
+            gl_FragColor = vec4(finalColor, 0.86);
         }
     """.trimIndent()
 
@@ -380,17 +478,70 @@ object ShaderSources {
     """.trimIndent()
 
     val SKY_FRAGMENT = """
-        precision mediump float;
+        precision highp float;
         uniform vec3 uSkyZenith;
         uniform vec3 uSkyHorizon;
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
+        uniform float uTimeSec;
+        uniform float uCloudStrength;
+        uniform float uStarStrength;
         varying vec3 vDir;
+
+        float hash21(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+        }
+
+        float valueNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbm(vec2 p) {
+            float v = 0.0;
+            float amp = 0.5;
+            for (int i = 0; i < 4; i++) {
+                v += amp * valueNoise(p);
+                p *= 2.08;
+                amp *= 0.5;
+            }
+            return v;
+        }
 
         void main() {
             vec3 d = normalize(vDir);
             float h = clamp(d.y, 0.0, 1.0);
             vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(h, 0.55));
+
+            // Twinkling stars at dusk / night
+            if (uStarStrength > 0.02 && d.y > 0.06) {
+                vec2 starUv = d.xz / (d.y + 0.35) * 95.0;
+                float sHash = hash21(floor(starUv));
+                float star = smoothstep(0.992, 0.999, sHash) * smoothstep(0.06, 0.35, d.y);
+                sky += vec3(0.85, 0.92, 1.0) * star * uStarStrength * 1.1;
+            }
+
+            // Drifting volumetric-look layered clouds across the sky dome
+            if (d.y > 0.025 && uCloudStrength > 0.02) {
+                vec2 cloudUv = d.xz / (d.y + 0.16) * 0.85 + vec2(uTimeSec * 0.012, uTimeSec * 0.005);
+                float c1 = fbm(cloudUv * 2.2);
+                float c2 = fbm(cloudUv * 4.5 + vec2(3.1, 1.7));
+                float density = smoothstep(0.47, 0.78, c1 * 0.72 + c2 * 0.28);
+                float horizonFade = smoothstep(0.025, 0.22, d.y);
+                float sunScatter = pow(max(dot(d, normalize(uSunDir)), 0.0), 4.0) * 0.42;
+                vec3 cloudDark = mix(uSkyHorizon * 0.65, uSkyZenith * 0.85, 0.4);
+                vec3 cloudLit = mix(vec3(0.96, 0.97, 1.0), uSunColor * 1.12, 0.38 + sunScatter);
+                vec3 cloudCol = mix(cloudDark, cloudLit, clamp(c1 + sunScatter, 0.15, 1.0));
+                sky = mix(sky, cloudCol, density * horizonFade * uCloudStrength * 0.82);
+            }
 
             // Solar atmospheric glow & crisp disc
             float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
