@@ -91,6 +91,17 @@ jobs:
           echo "STORE_PASSWORD=${STORE_PASS}" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=${KEY_PASS}" >> "$GITHUB_ENV"
 
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ]; then
+            mkdir -p "$SDK_ROOT/licenses"
+            SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+            fi
+          fi
+
       - name: Build release APK
         run: gradle :app:assembleRelease --stacktrace --no-daemon
 
