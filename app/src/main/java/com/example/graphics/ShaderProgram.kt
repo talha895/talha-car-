@@ -120,9 +120,9 @@ object ShaderSources {
                 // Realistic dual-layer metallic automotive clearcoat paint
                 float flake = hash21(floor(vWorldPos.xz * 120.0 + vWorldPos.y * 80.0)) * 0.06;
                 albedo = uPaintColor * vColor * (0.96 + flake);
-                specStrength = 0.72;
-                clearcoatStrength = 1.45;
-                fresnelStrength = 0.58;
+                specStrength = 0.82;
+                clearcoatStrength = 1.72;
+                fresnelStrength = 0.68;
             } else if (matType >= 1.5 && matType < 2.5) {
                 // Automotive laminated tinted glass
                 albedo = vec3(0.025, 0.038, 0.055);
@@ -206,14 +206,18 @@ object ShaderSources {
 
             vec3 lit = ambient + diffuse + specular + envReflect * fresnel + emissive;
 
-            // Subtle showroom radial reflection & light ring on garage floor
+            // Industrial Garage overhead spotlight pool & turntable glow
             if (uShowroomFloor > 0.5) {
                 float distFromCenter = length(vWorldPos.xz);
-                float ring1 = smoothstep(3.2, 3.35, distFromCenter) - smoothstep(3.35, 3.5, distFromCenter);
-                float ring2 = smoothstep(5.8, 6.0, distFromCenter) - smoothstep(6.0, 6.2, distFromCenter);
-                lit += vec3(1.0, 0.22, 0.30) * (ring1 * 0.35 + ring2 * 0.55);
-                float fade = 1.0 - smoothstep(10.0, 32.0, distFromCenter);
-                lit = mix(uFogColor, lit, fade);
+                if (vWorldPos.y < 0.05) {
+                    float spot = exp(-distFromCenter * distFromCenter * 0.045);
+                    lit *= (0.42 + spot * 0.95);
+                    float ring1 = smoothstep(2.95, 3.08, distFromCenter) - smoothstep(3.08, 3.22, distFromCenter);
+                    float ring2 = smoothstep(4.25, 4.38, distFromCenter) - smoothstep(4.38, 4.52, distFromCenter);
+                    lit += vec3(0.08, 0.82, 1.0) * ring1 * 0.42 + vec3(1.0, 0.22, 0.34) * ring2 * 0.48;
+                }
+                float fade = 1.0 - smoothstep(11.0, 22.0, distFromCenter);
+                lit = mix(vec3(0.05, 0.06, 0.09), lit, fade);
             }
 
             // Exponential atmospheric distance fog
@@ -256,6 +260,8 @@ object ShaderSources {
         uniform vec3 uCarPos;
         uniform vec3 uCarForward;
         uniform float uHeadlightIntensity;
+        uniform float uWetness;
+        uniform float uLightningFlash;
 
         varying vec3 vWorldPos;
         varying vec3 vWorldNormal;
@@ -315,15 +321,31 @@ object ShaderSources {
                 asphalt = mix(vec3(0.08), vec3(0.95), checker);
             }
 
-            // Lighting + urban wet-asphalt specular sheen
+            // Lighting + urban wet-asphalt puddles & specular sheen
+            float puddleNoise = hash21(floor(vWorldPos.xz * 0.16));
+            float puddle = smoothstep(0.50, 0.88, puddleNoise) * uWetness;
+            asphalt *= mix(1.0, 0.68, uWetness * 0.85 + puddle * 0.25);
+
             float hemi = N.y * 0.5 + 0.5;
             vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * asphalt;
             float ndotl = max(dot(N, L), 0.0);
             vec3 diffuse = asphalt * uSunColor * ndotl * 0.95;
 
+            // Lightning sky flash reflection on wet road
+            if (uLightningFlash > 0.01) {
+                diffuse += asphalt * vec3(0.70, 0.85, 1.0) * uLightningFlash * (0.65 + puddle * 0.85);
+            }
+
             float ndoth = max(dot(N, H), 0.0);
-            float wetSheen = 0.28 + (1.0 - abs(u)) * 0.14;
-            vec3 specular = uSunColor * pow(ndoth, 40.0) * wetSheen;
+            float wetSheen = 0.28 + (1.0 - abs(u)) * 0.14 + uWetness * 0.65 + puddle * 1.45;
+            float specPow = mix(40.0, 110.0, clamp(uWetness * 0.6 + puddle * 0.5, 0.0, 1.0));
+            vec3 specular = (uSunColor + vec3(0.65, 0.82, 1.0) * uLightningFlash * 1.3) * pow(ndoth, specPow) * wetSheen;
+
+            // Wet mirror-like sky tint inside puddles
+            if (puddle > 0.05) {
+                float viewAngle = pow(1.0 - max(dot(N, V), 0.0), 2.2);
+                ambient += uAmbientSky * puddle * (0.28 + viewAngle * 0.75);
+            }
 
             // Player car dynamic headlight cone illumination on city road
             vec3 toRoad = vWorldPos - uCarPos;
@@ -332,7 +354,8 @@ object ShaderSources {
                 vec3 dirToRoad = toRoad / max(roadDist, 0.001);
                 float cone = smoothstep(0.75, 0.96, dot(dirToRoad, normalize(uCarForward)));
                 float atten = (1.0 - smoothstep(4.0, 46.0, roadDist));
-                diffuse += vec3(1.0, 0.95, 0.82) * cone * atten * uHeadlightIntensity * 1.05;
+                float wetBoost = 1.0 + uWetness * 0.45;
+                diffuse += vec3(1.0, 0.95, 0.82) * cone * atten * uHeadlightIntensity * 1.05 * wetBoost;
             }
 
             vec3 lit = ambient + diffuse + specular;
@@ -405,6 +428,27 @@ object ShaderSources {
             if (r2 > 1.0) discard;
             float alpha = pow(1.0 - r2, 1.8) * vColor.a;
             gl_FragColor = vec4(vColor.rgb, alpha);
+        }
+    """.trimIndent()
+
+    val WEATHER_VERTEX = """
+        uniform mat4 uMvpMatrix;
+        attribute vec3 aPosition;
+        attribute vec4 aColor;
+        varying vec4 vColor;
+
+        void main() {
+            vColor = aColor;
+            gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+        }
+    """.trimIndent()
+
+    val WEATHER_FRAGMENT = """
+        precision mediump float;
+        varying vec4 vColor;
+
+        void main() {
+            gl_FragColor = vColor;
         }
     """.trimIndent()
 }

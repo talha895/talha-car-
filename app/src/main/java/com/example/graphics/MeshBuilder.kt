@@ -5,6 +5,10 @@ import com.example.game.TrackSpline
 import com.example.game.Vec3
 import com.example.model.CarClassId
 import com.example.model.CarSpec
+import com.example.model.ExhaustStyle
+import com.example.model.LiveryStyle
+import com.example.model.SpoilerStyle
+import com.example.model.WheelStyle
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -349,7 +353,7 @@ object MeshBuilder {
             // Front bumper aero canard
             acc.addBox(side * hw * 0.95f, 0.27f, hl * 0.84f, 0.09f, 0.05f, 0.26f, 0.12f, 0.13f, 0.15f, 32f, MAT_STATIC)
         }
-        // Rear carbon diffuser + 5 aero strakes + quad chrome exhaust tips
+        // Rear carbon diffuser + 5 aero strakes
         acc.addTaperedPrism(
             zFront = -hl * 0.82f, zRear = -hl * 1.01f,
             yBotFront = 0.16f, yTopFront = 0.28f, wFrontBot = hw * 0.88f, wFrontTop = hw * 0.90f,
@@ -359,8 +363,18 @@ object MeshBuilder {
         for (fx in listOf(-0.46f, -0.23f, 0f, 0.23f, 0.46f)) {
             acc.addBox(fx, 0.23f, -hl * 0.96f, 0.035f, 0.16f, 0.26f, 0.12f, 0.13f, 0.15f, 24f, MAT_STATIC)
         }
-        for (ex in listOf(-0.62f, -0.44f, 0.44f, 0.62f)) {
-            acc.addBox(ex, 0.27f, -hl * 1.015f, 0.11f, 0.09f, 0.16f, 0.82f, 0.85f, 0.90f, 120f, MAT_CHROME)
+        // Hypercar-specific front aero fangs & roof shark fin for Veneno / muscle hood scoop for Camaro
+        if (spec.id == CarClassId.VENENO_HYPER) {
+            for (side in listOf(-1f, 1f)) {
+                acc.addBox(side * hw * 0.82f, 0.28f, hl * 1.03f, 0.16f, 0.18f, 0.38f, 0.11f, 0.12f, 0.14f, 64f, MAT_STATIC)
+                acc.addBox(side * hw * 0.99f, 0.44f, -hl * 0.12f, 0.10f, 0.32f, 0.78f, 1f, 1f, 1f, 110f, MAT_PAINT)
+            }
+            // Roof air scoop & spine fin
+            acc.addBox(0f, h * 1.08f, -hl * 0.26f, 0.22f, 0.16f, 0.56f, 1f, 1f, 1f, 110f, MAT_PAINT)
+            acc.addBox(0f, h * 0.92f, -hl * 0.62f, 0.04f, 0.28f, 0.68f, 0.12f, 0.13f, 0.15f, 54f, MAT_STATIC)
+        } else if (spec.id == CarClassId.CAMARO_SS) {
+            // Muscle cowl hood bulge
+            acc.addBox(0f, h * 0.67f, hl * 0.56f, spec.width * 0.36f, 0.09f, spec.length * 0.30f, 1f, 1f, 1f, 110f, MAT_PAINT)
         }
 
         // 2. Sculpted Multi-Station Lofted Main Body (smooth curved nose -> flared fenders -> waist -> rear deck)
@@ -517,39 +531,130 @@ object MeshBuilder {
             acc.addBox(side * hw * 1.02f, h * 0.73f, hl * 0.14f, 0.19f, 0.09f, 0.14f, 1f, 1f, 1f, 110f, MAT_PAINT)
         }
 
-        // 5. GT Rear Wing / Spoiler
-        val wingY = h * 0.72f + spec.wingHeight
-        val wingZ = -hl * 0.90f
-        for (side in listOf(-0.44f, 0.44f)) {
-            acc.addBox(side, h * 0.70f + spec.wingHeight * 0.5f, wingZ, 0.05f, spec.wingHeight, 0.24f, 0.11f, 0.12f, 0.13f, 24f, MAT_STATIC)
-        }
-        acc.addBox(0f, wingY, wingZ, spec.width * 0.94f, 0.05f, 0.32f, 0.12f, 0.13f, 0.15f, 52f, MAT_STATIC)
-        for (side in listOf(-1f, 1f)) {
-            acc.addBox(side * spec.width * 0.47f, wingY, wingZ, 0.04f, 0.20f, 0.36f, 1f, 1f, 1f, 110f, MAT_PAINT)
-        }
-
-        // 6. Front Honeycomb Intake Grille, Chrome Badge & Dual LED DRL Headlights
+        // 5. Front Honeycomb Intake Grille, Chrome Badge & Dual LED DRL Headlights
         acc.addBox(0f, 0.31f, hl * 1.02f, spec.width * 0.52f, 0.16f, 0.05f, 0.06f, 0.07f, 0.08f, 16f, MAT_STATIC)
-        // Silver emblem badge on nose
         acc.addBox(0f, noseY * 0.88f, hl * 0.965f, 0.12f, 0.06f, 0.03f, 0.90f, 0.92f, 0.96f, 140f, MAT_CHROME)
         for (side in listOf(-1f, 1f)) {
-            // Corner air intake ducts
             acc.addBox(side * hw * 0.70f, 0.30f, hl * 0.985f, 0.28f, 0.13f, 0.06f, 0.05f, 0.06f, 0.07f, 14f, MAT_STATIC)
-            // Projector LED Headlight + angled DRL eyebrow
             acc.addBox(side * hw * 0.64f, 0.49f, hl * 0.96f, 0.34f, 0.075f, 0.11f, 1f, 1f, 1f, 80f, MAT_HEADLIGHT)
             acc.addBox(side * hw * 0.72f, 0.535f, hl * 0.93f, 0.26f, 0.028f, 0.16f, 1f, 1f, 1f, 80f, MAT_HEADLIGHT)
         }
 
-        // 7. Rear Wraparound LED Taillights & License Plate
+        // 6. Rear Wraparound LED Taillights & License Plate (Spoiler & Exhaust are rendered modularly for Refit!)
         acc.addBox(0f, 0.44f, -hl * 0.992f, 0.44f, 0.13f, 0.03f, 0.88f, 0.90f, 0.94f, 40f, MAT_STATIC)
         for (side in listOf(-1f, 1f)) {
-            acc.addBox(side * hw * 0.63f, h * 0.56f, -hl * 0.992f, 0.48f, 0.085f, 0.06f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
-            acc.addBox(side * hw * 0.84f, h * 0.56f, -hl * 0.95f, 0.06f, 0.065f, 0.16f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
+            if (spec.id == CarClassId.CAMARO_SS) {
+                // Iconic triple-bar muscle taillights
+                for (bar in listOf(-0.14f, 0f, 0.14f)) {
+                    acc.addBox(side * hw * 0.64f + bar, h * 0.56f, -hl * 0.992f, 0.08f, 0.11f, 0.06f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
+                }
+            } else {
+                acc.addBox(side * hw * 0.63f, h * 0.56f, -hl * 0.992f, 0.48f, 0.085f, 0.06f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
+                acc.addBox(side * hw * 0.84f, h * 0.56f, -hl * 0.95f, 0.06f, 0.065f, 0.16f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
+            }
         }
-        if (spec.id == CarClassId.APEX_R) {
-            acc.addBox(0f, h * 0.56f, -hl * 0.992f, spec.width * 0.82f, 0.035f, 0.05f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
+        if (spec.id == CarClassId.APEX_R || spec.id == CarClassId.VENENO_HYPER) {
+            acc.addBox(0f, h * 0.56f, -hl * 0.992f, spec.width * 0.84f, 0.035f, 0.05f, 1f, 1f, 1f, 80f, MAT_TAILLIGHT)
         }
 
+        return SurfaceMesh(acc.toFloatArray())
+    }
+
+    /**
+     * Modular Refit Spoiler/Wing mesh so the player can swap wings live in the Garage.
+     */
+    fun buildSpoilerMesh(spec: CarSpec, style: SpoilerStyle): SurfaceMesh {
+        val acc = SurfaceAccumulator()
+        val hl = spec.length * 0.5f
+        val h = spec.height
+        val wingZ = -hl * 0.90f
+
+        when (style) {
+            SpoilerStyle.STOCK_LIP -> {
+                acc.addBox(0f, h * 0.70f, -hl * 0.95f, spec.width * 0.82f, 0.055f, 0.14f, 1f, 1f, 1f, 110f, MAT_PAINT)
+            }
+            SpoilerStyle.GT_WING -> {
+                val wingY = h * 0.72f + spec.wingHeight
+                for (side in listOf(-0.46f, 0.46f)) {
+                    acc.addBox(side, h * 0.70f + spec.wingHeight * 0.5f, wingZ, 0.05f, spec.wingHeight, 0.24f, 0.11f, 0.12f, 0.13f, 24f, MAT_STATIC)
+                }
+                acc.addBox(0f, wingY, wingZ, spec.width * 0.98f, 0.055f, 0.34f, 0.12f, 0.13f, 0.15f, 52f, MAT_STATIC)
+                for (side in listOf(-1f, 1f)) {
+                    acc.addBox(side * spec.width * 0.49f, wingY, wingZ, 0.04f, 0.24f, 0.38f, 1f, 1f, 1f, 110f, MAT_PAINT)
+                }
+            }
+            SpoilerStyle.HYPER_CARBON -> {
+                val wingY = h * 0.74f + spec.wingHeight * 1.18f
+                for (side in listOf(-0.52f, 0.52f)) {
+                    acc.addBox(side, h * 0.70f + spec.wingHeight * 0.60f, wingZ, 0.06f, spec.wingHeight * 1.18f, 0.28f, 0.10f, 0.11f, 0.13f, 40f, MAT_STATIC)
+                }
+                acc.addBox(0f, wingY, wingZ, spec.width * 1.05f, 0.05f, 0.36f, 0.10f, 0.11f, 0.14f, 64f, MAT_STATIC)
+                acc.addBox(0f, wingY - 0.11f, wingZ + 0.06f, spec.width * 0.92f, 0.04f, 0.24f, 1f, 1f, 1f, 110f, MAT_PAINT)
+                for (side in listOf(-1f, 1f)) {
+                    acc.addBox(side * spec.width * 0.525f, wingY - 0.02f, wingZ, 0.045f, 0.30f, 0.42f, 0.12f, 0.13f, 0.15f, 52f, MAT_STATIC)
+                }
+            }
+        }
+        return SurfaceMesh(acc.toFloatArray())
+    }
+
+    /**
+     * Modular Refit Exhaust mesh (`Dual Chrome`, `Quad Titanium`, `Center Jet`).
+     */
+    fun buildExhaustMesh(spec: CarSpec, style: ExhaustStyle): SurfaceMesh {
+        val acc = SurfaceAccumulator()
+        val hl = spec.length * 0.5f
+        when (style) {
+            ExhaustStyle.DUAL_CHROME -> {
+                for (ex in listOf(-0.54f, 0.54f)) {
+                    acc.addBox(ex, 0.27f, -hl * 1.015f, 0.15f, 0.11f, 0.18f, 0.86f, 0.89f, 0.94f, 130f, MAT_CHROME)
+                }
+            }
+            ExhaustStyle.QUAD_TITANIUM -> {
+                for (ex in listOf(-0.62f, -0.44f, 0.44f, 0.62f)) {
+                    acc.addBox(ex, 0.27f, -hl * 1.02f, 0.11f, 0.095f, 0.18f, 0.80f, 0.85f, 0.92f, 130f, MAT_CHROME)
+                    acc.addBox(ex, 0.27f, -hl * 1.06f, 0.09f, 0.08f, 0.04f, 1.0f, 0.28f, 0.35f, 80f, MAT_TAILLIGHT)
+                }
+            }
+            ExhaustStyle.CENTER_HYPER -> {
+                for (ex in listOf(-0.18f, 0f, 0.18f)) {
+                    acc.addBox(ex, 0.31f, -hl * 1.025f, 0.13f, 0.11f, 0.20f, 0.88f, 0.90f, 0.95f, 140f, MAT_CHROME)
+                }
+            }
+        }
+        return SurfaceMesh(acc.toFloatArray())
+    }
+
+    /**
+     * Modular Racing Livery & Carbon Aero Trim overlay mesh.
+     */
+    fun buildLiveryOverlayMesh(spec: CarSpec, style: LiveryStyle): SurfaceMesh {
+        val acc = SurfaceAccumulator()
+        if (style == LiveryStyle.SOLID_GLOSS) {
+            return SurfaceMesh(floatArrayOf())
+        }
+        val hl = spec.length * 0.5f
+        val hw = spec.width * 0.5f
+        val h = spec.height
+        val noseY = 0.24f + spec.noseSlope
+
+        when (style) {
+            LiveryStyle.RACING_STRIPES -> {
+                for (sx in listOf(-0.18f, 0.18f)) {
+                    acc.addBox(sx, noseY * 0.94f, hl * 0.66f, 0.12f, 0.03f, spec.length * 0.32f, 0.96f, 0.97f, 0.99f, 110f, MAT_STATIC)
+                    acc.addBox(sx, h * 1.055f, -hl * 0.24f, 0.12f, 0.025f, spec.length * 0.21f, 0.96f, 0.97f, 0.99f, 110f, MAT_STATIC)
+                    acc.addBox(sx, h * 0.72f, -hl * 0.86f, 0.12f, 0.03f, spec.length * 0.12f, 0.96f, 0.97f, 0.99f, 110f, MAT_STATIC)
+                }
+            }
+            LiveryStyle.TWO_TONE_AERO -> {
+                // Center carbon hood + side skirt aero accent stripe
+                acc.addBox(0f, noseY * 0.94f, hl * 0.66f, spec.width * 0.34f, 0.03f, spec.length * 0.30f, 0.10f, 0.11f, 0.13f, 64f, MAT_STATIC)
+                for (side in listOf(-1f, 1f)) {
+                    acc.addBox(side * hw * 0.985f, 0.20f, 0f, 0.06f, 0.06f, spec.length * 0.44f, 0.06f, 0.88f, 1.0f, 60f, MAT_NEON)
+                }
+            }
+            LiveryStyle.SOLID_GLOSS -> Unit
+        }
         return SurfaceMesh(acc.toFloatArray())
     }
 
@@ -557,7 +662,7 @@ object MeshBuilder {
      * Builds a realistic 3D wheel: curved rubber tire shoulders, 10-spoke machined alloy rim,
      * ventilated metallic brake disc, and crimson brake caliper.
      */
-    fun buildWheelMesh(radius: Float = 0.36f, width: Float = 0.29f): SurfaceMesh {
+    fun buildWheelMesh(style: WheelStyle = WheelStyle.ALLOY_SILVER, radius: Float = 0.36f, width: Float = 0.29f): SurfaceMesh {
         val acc = SurfaceAccumulator()
         val segments = 22
         val hw = width * 0.5f
@@ -617,7 +722,7 @@ object MeshBuilder {
                 Vec3(hw * 0.88f, y0 * rimR, z0 * rimR),
                 Vec3(hw * 0.88f, y1 * rimR, z1 * rimR),
                 Vec3(-hw * 0.88f, y1 * rimR, z1 * rimR),
-                0.24f, 0.26f, 0.30f, 110f, MAT_CHROME,
+                style.r * 0.42f, style.g * 0.42f, style.b * 0.45f, 110f, MAT_CHROME,
             )
 
             // Inner metallic ventilated brake disc rotor
@@ -648,9 +753,9 @@ object MeshBuilder {
                 val p3 = Vec3(sx, dirY * rimR + perpY, dirZ * rimR + perpZ)
                 val p4 = Vec3(sx, dirY * rimR - perpY, dirZ * rimR - perpZ)
                 if (sx > 0) {
-                    acc.addQuad(p1, p4, p3, p2, 0.84f, 0.87f, 0.92f, 130f, MAT_CHROME)
+                    acc.addQuad(p1, p4, p3, p2, style.r, style.g, style.b, 130f, MAT_CHROME)
                 } else {
-                    acc.addQuad(p1, p2, p3, p4, 0.84f, 0.87f, 0.92f, 130f, MAT_CHROME)
+                    acc.addQuad(p1, p2, p3, p4, style.r, style.g, style.b, 130f, MAT_CHROME)
                 }
             }
         }
@@ -1168,18 +1273,61 @@ object MeshBuilder {
     }
 
     /**
-     * Sleek dark reflective showroom floor for the Garage turntable preview.
+     * Enclosed 3D Industrial Racing Garage Stage (concrete pit floor, corrugated shutter door,
+     * tool cabinets, welding tanks, steel pillars, and studio LED ceiling lights).
      */
     fun buildShowroomFloorMesh(): SurfaceMesh {
         val acc = SurfaceAccumulator()
-        val s = 40f
+        val s = 18f
+        // Polished dark concrete garage floor
         acc.addQuad(
             Vec3(-s, 0f, s),
             Vec3(s, 0f, s),
-            Vec3(s, 0f, -s),
-            Vec3(-s, 0f, -s),
-            0.09f, 0.11f, 0.15f, 110f, MAT_STATIC,
+            Vec3(s, 0f, -12f),
+            Vec3(-s, 0f, -12f),
+            0.12f, 0.13f, 0.16f, 110f, MAT_STATIC,
         )
+        // Pit bay hazard floor grates under turntable
+        acc.addBox(-2.2f, 0.008f, -2.6f, 2.2f, 0.01f, 0.45f, 0.68f, 0.50f, 0.12f, 40f, MAT_STATIC)
+        acc.addBox(2.2f, 0.008f, -2.6f, 2.2f, 0.01f, 0.45f, 0.68f, 0.50f, 0.12f, 40f, MAT_STATIC)
+
+        // Back industrial brick/concrete wall + roll-up shutter bay door
+        acc.addBox(0f, 4.5f, -9.5f, 28f, 9.0f, 0.6f, 0.18f, 0.20f, 0.24f, 18f, MAT_STATIC)
+        // Corrugated steel garage shutter door
+        for (slat in 0 until 8) {
+            val sy = 0.45f + slat * 0.58f
+            val shade = if (slat % 2 == 0) 0.28f else 0.23f
+            acc.addBox(0f, sy, -9.12f, 8.8f, 0.52f, 0.18f, shade, shade + 0.01f, shade + 0.03f, 48f, MAT_CHROME)
+        }
+        // Shutter door yellow/black caution frame pillars
+        acc.addBox(-4.7f, 2.8f, -9.05f, 0.55f, 5.6f, 0.40f, 0.78f, 0.58f, 0.12f, 24f, MAT_STATIC)
+        acc.addBox(4.7f, 2.8f, -9.05f, 0.55f, 5.6f, 0.40f, 0.78f, 0.58f, 0.12f, 24f, MAT_STATIC)
+
+        // Left & right warehouse walls + vertical steel I-beam columns
+        acc.addBox(-11.5f, 4.5f, 0f, 0.6f, 9.0f, 26f, 0.15f, 0.17f, 0.21f, 16f, MAT_STATIC)
+        acc.addBox(11.5f, 4.5f, 0f, 0.6f, 9.0f, 26f, 0.15f, 0.17f, 0.21f, 16f, MAT_STATIC)
+        for (pz in listOf(-8.5f, -3.5f, 1.5f, 6.5f)) {
+            acc.addBox(-11.0f, 4.5f, pz, 0.45f, 9.0f, 0.45f, 0.22f, 0.24f, 0.28f, 42f, MAT_CHROME)
+            acc.addBox(11.0f, 4.5f, pz, 0.45f, 9.0f, 0.45f, 0.22f, 0.24f, 0.28f, 42f, MAT_CHROME)
+        }
+
+        // Red tool chest + welding gas cylinders + pit tire rack in background
+        acc.addBox(-6.6f, 0.85f, -7.8f, 2.1f, 1.7f, 0.9f, 0.72f, 0.12f, 0.16f, 54f, MAT_STATIC)
+        acc.addBox(-3.6f, 0.90f, -8.3f, 0.36f, 1.8f, 0.36f, 0.78f, 0.18f, 0.14f, 64f, MAT_CHROME)
+        acc.addBox(-3.1f, 0.80f, -8.3f, 0.34f, 1.6f, 0.34f, 0.12f, 0.48f, 0.62f, 64f, MAT_CHROME)
+        acc.addBox(6.8f, 1.1f, -7.8f, 2.4f, 2.2f, 0.9f, 0.18f, 0.21f, 0.26f, 32f, MAT_STATIC)
+
+        // Glowing neon garage banner & overhead studio LED light strips
+        acc.addBox(0f, 5.75f, -9.05f, 6.4f, 0.38f, 0.16f, 1.0f, 0.20f, 0.34f, 60f, MAT_NEON)
+        acc.addBox(-6.8f, 4.2f, -8.95f, 2.8f, 0.16f, 0.12f, 0.10f, 0.86f, 1.0f, 60f, MAT_NEON)
+        acc.addBox(6.8f, 4.2f, -8.95f, 2.8f, 0.16f, 0.12f, 0.10f, 0.86f, 1.0f, 60f, MAT_NEON)
+
+        // Dark garage ceiling + glowing studio light bars reflecting above the car
+        acc.addBox(0f, 7.6f, 0f, 24f, 0.4f, 24f, 0.08f, 0.09f, 0.11f, 12f, MAT_STATIC)
+        for (lx in listOf(-2.8f, 0f, 2.8f)) {
+            acc.addBox(lx, 7.25f, -0.5f, 0.45f, 0.14f, 6.2f, 0.95f, 0.97f, 1.0f, 80f, MAT_NEON)
+        }
+
         return SurfaceMesh(acc.toFloatArray())
     }
 

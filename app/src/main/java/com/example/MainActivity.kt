@@ -70,12 +70,22 @@ class MainActivity : ComponentActivity() {
                         AppScreen.GARAGE -> {
                             GarageScreen(
                                 uiState = uiState,
-                                onSelectCar = viewModel::selectCar,
+                                onSelectTier = viewModel::selectTier,
+                                onCycleCar = viewModel::cycleCar,
+                                onRotateGarage = viewModel::rotateGarage,
+                                onSelectSubScreen = viewModel::setGarageSubScreen,
                                 onSelectPaint = viewModel::selectPaint,
+                                onSelectWheels = viewModel::selectWheels,
+                                onSelectSpoiler = viewModel::selectSpoiler,
+                                onSelectExhaust = viewModel::selectExhaust,
+                                onSelectLivery = viewModel::selectLivery,
+                                onUpgradePart = viewModel::upgradePart,
                                 onSelectEnvironment = viewModel::selectEnvironment,
                                 onSelectRaceMode = viewModel::selectRaceMode,
                                 onCycleSteeringMode = viewModel::cycleSteeringMode,
                                 onToggleSound = viewModel::toggleSound,
+                                onLaunchCareerEvent = viewModel::launchCareerEvent,
+                                onLaunchPvpDuel = viewModel::launchPvpDuel,
                                 onStartRace = viewModel::startRace,
                             )
                         }
@@ -93,6 +103,7 @@ class MainActivity : ComponentActivity() {
                                 onDriftChanged = viewModel::onDriftChanged,
                                 onNitroChanged = viewModel::onNitroChanged,
                                 onCycleCamera = viewModel::cycleCameraMode,
+                                onCycleWeather = viewModel::cycleEnvironment,
                                 onCycleSteeringMode = viewModel::cycleSteeringMode,
                                 onToggleSound = viewModel::toggleSound,
                                 onPauseToggle = { viewModel.setPaused(!uiState.isPaused) },

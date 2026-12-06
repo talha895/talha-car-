@@ -11,12 +11,21 @@ import com.example.model.AppScreen
 import com.example.model.CameraMode
 import com.example.model.CarClassId
 import com.example.model.CarPaint
+import com.example.model.CarRefit
 import com.example.model.CarSpec
+import com.example.model.CarUpgrades
+import com.example.model.CareerEvent
 import com.example.model.ControlInputs
+import com.example.model.ExhaustStyle
+import com.example.model.GarageSubScreen
+import com.example.model.LiveryStyle
+import com.example.model.PerformanceTier
 import com.example.model.RaceMode
+import com.example.model.SpoilerStyle
 import com.example.model.SteeringMode
 import com.example.model.TelemetryState
 import com.example.model.WeatherEnvironment
+import com.example.model.WheelStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,15 +34,27 @@ import kotlinx.coroutines.launch
 
 data class GameUiState(
     val screen: AppScreen = AppScreen.GARAGE,
+    val garageSubScreen: GarageSubScreen = GarageSubScreen.MAIN,
     val selectedCar: CarClassId = CarClassId.VELOCE_GT,
     val selectedPaint: CarPaint = CarPaint.CRIMSON,
-    val selectedEnvironment: WeatherEnvironment = WeatherEnvironment.SUNSET,
+    val selectedEnvironment: WeatherEnvironment = WeatherEnvironment.ALPINE_DAY,
     val selectedRaceMode: RaceMode = RaceMode.RACE_3_LAPS,
     val steeringMode: SteeringMode = SteeringMode.BUTTONS,
     val cameraMode: CameraMode = CameraMode.CHASE,
     val soundEnabled: Boolean = true,
     val bestLapMs: Long? = null,
     val isPaused: Boolean = false,
+    val coins: Int = 48500,
+    val diamonds: Int = 120,
+    val trophies: Int = 1450,
+    val wins: Int = 3,
+    val totalRaces: Int = 5,
+    val upgrades: CarUpgrades = CarUpgrades(),
+    val refit: CarRefit = CarRefit(),
+    val activeCareerEvent: CareerEvent = CareerEvent.ALL.first(),
+    val isPvpDuel: Boolean = false,
+    val lastEarnedCoins: Int = 0,
+    val lastEarnedDiamonds: Int = 0,
 )
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -65,6 +86,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var driftPressed = false
     private var nitroPressed = false
 
+    private var activeAiPaceScale = 1.0f
+
     init {
         physics.onLapCompleted = { lapMs ->
             viewModelScope.launch {
@@ -72,6 +95,48 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (updated) {
                     _uiState.value = _uiState.value.copy(bestLapMs = lapMs)
                 }
+            }
+        }
+
+        physics.onRaceFinished = { position, hasAi ->
+            viewModelScope.launch {
+                val cur = _uiState.value
+                val baseCoins = if (cur.isPvpDuel) {
+                    if (position == 1) 7500 else 2200
+                } else {
+                    val ev = cur.activeCareerEvent
+                    when (position) {
+                        1 -> ev.rewardCoins
+                        2 -> (ev.rewardCoins * 0.65f).toInt()
+                        3 -> (ev.rewardCoins * 0.42f).toInt()
+                        else -> (ev.rewardCoins * 0.25f).toInt()
+                    }
+                }
+                val baseDiamonds = when {
+                    cur.isPvpDuel && position == 1 -> 25
+                    !hasAi -> 10
+                    position == 1 -> cur.activeCareerEvent.rewardDiamonds
+                    position == 2 -> (cur.activeCareerEvent.rewardDiamonds * 0.5f).toInt()
+                    else -> 5
+                }
+                val trophyDelta = if (hasAi && position == 1) 45 else if (hasAi && position == 2) 18 else 5
+                val won = !hasAi || position == 1
+                val newCoins = cur.coins + baseCoins
+                val newDiamonds = cur.diamonds + baseDiamonds
+                val newTrophies = cur.trophies + trophyDelta
+                val newWins = cur.wins + if (won) 1 else 0
+                val newTotal = cur.totalRaces + 1
+
+                _uiState.value = cur.copy(
+                    coins = newCoins,
+                    diamonds = newDiamonds,
+                    trophies = newTrophies,
+                    wins = newWins,
+                    totalRaces = newTotal,
+                    lastEarnedCoins = baseCoins,
+                    lastEarnedDiamonds = baseDiamonds,
+                )
+                prefsRepo.saveCurrencyAndStats(newCoins, newDiamonds, newTrophies, newWins, newTotal)
             }
         }
 
@@ -85,12 +150,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 steeringMode = saved.steeringMode,
                 soundEnabled = saved.soundEnabled,
                 bestLapMs = saved.bestLapMs,
+                coins = saved.coins,
+                diamonds = saved.diamonds,
+                trophies = saved.trophies,
+                wins = saved.wins,
+                totalRaces = saved.totalRaces,
+                upgrades = saved.upgrades,
+                refit = saved.refit,
             )
             renderer.previewCarId = saved.selectedCar
             renderer.previewPaint = saved.selectedPaint
+            renderer.previewRefit = saved.refit
             renderer.environment = saved.selectedEnvironment
             soundManager.setMuted(!saved.soundEnabled || _uiState.value.screen == AppScreen.GARAGE)
         }
+    }
+
+    fun setGarageSubScreen(subScreen: GarageSubScreen) {
+        _uiState.value = _uiState.value.copy(garageSubScreen = subScreen)
+    }
+
+    fun rotateGarage(deltaDeg: Float) {
+        renderer.rotateGarageBy(deltaDeg)
     }
 
     fun selectCar(carId: CarClassId) {
@@ -99,16 +180,89 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.saveCar(carId) }
     }
 
+    fun selectTier(tier: PerformanceTier) {
+        val match = CarSpec.GARAGE_ORDER.firstOrNull { it.id.tier == tier } ?: return
+        selectCar(match.id)
+    }
+
+    fun cycleCar(delta: Int) {
+        val list = CarSpec.GARAGE_ORDER
+        val idx = list.indexOfFirst { it.id == _uiState.value.selectedCar }.coerceAtLeast(0)
+        val nextIdx = (idx + delta + list.size) % list.size
+        selectCar(list[nextIdx].id)
+    }
+
     fun selectPaint(paint: CarPaint) {
         _uiState.value = _uiState.value.copy(selectedPaint = paint)
         renderer.previewPaint = paint
         viewModelScope.launch { prefsRepo.savePaint(paint) }
     }
 
+    fun selectSpoiler(style: SpoilerStyle) {
+        val newRefit = _uiState.value.refit.copy(spoiler = style)
+        updateRefit(newRefit)
+    }
+
+    fun selectWheels(style: WheelStyle) {
+        val newRefit = _uiState.value.refit.copy(wheels = style)
+        updateRefit(newRefit)
+    }
+
+    fun selectExhaust(style: ExhaustStyle) {
+        val newRefit = _uiState.value.refit.copy(exhaust = style)
+        updateRefit(newRefit)
+    }
+
+    fun selectLivery(style: LiveryStyle) {
+        val newRefit = _uiState.value.refit.copy(livery = style)
+        updateRefit(newRefit)
+    }
+
+    private fun updateRefit(refit: CarRefit) {
+        _uiState.value = _uiState.value.copy(refit = refit)
+        renderer.previewRefit = refit
+        viewModelScope.launch { prefsRepo.saveRefit(refit) }
+    }
+
+    fun upgradePart(part: String) {
+        val cur = _uiState.value
+        val u = cur.upgrades
+        val currentLevel = when (part) {
+            "ENGINE" -> u.engineLevel
+            "TURBO" -> u.turboLevel
+            "TIRES" -> u.tiresLevel
+            "NITRO" -> u.nitroLevel
+            else -> CarUpgrades.MAX_LEVEL
+        }
+        if (currentLevel >= CarUpgrades.MAX_LEVEL) return
+        val cost = CarUpgrades.costForNextLevel(currentLevel)
+        if (cur.coins < cost) return
+
+        val updatedUpgrades = when (part) {
+            "ENGINE" -> u.copy(engineLevel = u.engineLevel + 1)
+            "TURBO" -> u.copy(turboLevel = u.turboLevel + 1)
+            "TIRES" -> u.copy(tiresLevel = u.tiresLevel + 1)
+            "NITRO" -> u.copy(nitroLevel = u.nitroLevel + 1)
+            else -> u
+        }
+        val newCoins = cur.coins - cost
+        _uiState.value = cur.copy(coins = newCoins, upgrades = updatedUpgrades)
+        viewModelScope.launch {
+            prefsRepo.saveUpgrades(updatedUpgrades)
+            prefsRepo.saveCurrencyAndStats(newCoins, cur.diamonds, cur.trophies, cur.wins, cur.totalRaces)
+        }
+    }
+
     fun selectEnvironment(env: WeatherEnvironment) {
         _uiState.value = _uiState.value.copy(selectedEnvironment = env)
         renderer.environment = env
         viewModelScope.launch { prefsRepo.saveEnvironment(env) }
+    }
+
+    fun cycleEnvironment() {
+        val envs = WeatherEnvironment.entries
+        val next = envs[(envs.indexOf(_uiState.value.selectedEnvironment) + 1) % envs.size]
+        selectEnvironment(next)
     }
 
     fun selectRaceMode(mode: RaceMode) {
@@ -122,12 +276,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(steeringMode = next)
         resetControlInputs()
         viewModelScope.launch { prefsRepo.saveSteeringMode(next) }
-    }
-
-    fun selectSteeringMode(mode: SteeringMode) {
-        _uiState.value = _uiState.value.copy(steeringMode = mode)
-        resetControlInputs()
-        viewModelScope.launch { prefsRepo.saveSteeringMode(mode) }
     }
 
     fun cycleCameraMode() {
@@ -144,21 +292,68 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.saveSoundEnabled(newSound) }
     }
 
+    fun launchCareerEvent(event: CareerEvent) {
+        activeAiPaceScale = event.aiPaceScale
+        _uiState.value = _uiState.value.copy(
+            activeCareerEvent = event,
+            selectedEnvironment = event.environment,
+            selectedRaceMode = event.raceMode,
+            isPvpDuel = false,
+            lastEarnedCoins = 0,
+            lastEarnedDiamonds = 0,
+        )
+        renderer.environment = event.environment
+        viewModelScope.launch {
+            prefsRepo.saveEnvironment(event.environment)
+            prefsRepo.saveRaceMode(event.raceMode)
+        }
+        startRaceInternal(isPvp = false, paceScale = event.aiPaceScale)
+    }
+
+    fun launchPvpDuel() {
+        activeAiPaceScale = 1.04f
+        _uiState.value = _uiState.value.copy(
+            selectedRaceMode = RaceMode.RACE_3_LAPS,
+            isPvpDuel = true,
+            lastEarnedCoins = 0,
+            lastEarnedDiamonds = 0,
+        )
+        startRaceInternal(isPvp = true, paceScale = 1.04f)
+    }
+
     fun startRace() {
+        activeAiPaceScale = 1.0f
+        _uiState.value = _uiState.value.copy(
+            isPvpDuel = false,
+            lastEarnedCoins = 0,
+            lastEarnedDiamonds = 0,
+        )
+        startRaceInternal(isPvp = false, paceScale = 1.0f)
+    }
+
+    private fun startRaceInternal(isPvp: Boolean, paceScale: Float) {
         val state = _uiState.value
+        val tunedSpec = state.upgrades.applyTo(CarSpec.byId(state.selectedCar))
         resetControlInputs()
-        _uiState.value = state.copy(screen = AppScreen.RACING, isPaused = false)
+        _uiState.value = state.copy(
+            screen = AppScreen.RACING,
+            garageSubScreen = GarageSubScreen.MAIN,
+            isPaused = false,
+        )
         soundManager.setMuted(!state.soundEnabled)
         renderer.requestRaceStart(
-            spec = CarSpec.byId(state.selectedCar),
+            spec = tunedSpec,
             paint = state.selectedPaint,
             mode = state.selectedRaceMode,
             savedBestMs = state.bestLapMs,
+            refit = state.refit,
+            aiPaceScale = paceScale,
+            isPvpDuel = isPvp,
         )
     }
 
     fun restartRace() {
-        startRace()
+        startRaceInternal(_uiState.value.isPvpDuel, activeAiPaceScale)
     }
 
     fun repairAndRespawn() {
@@ -175,7 +370,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exitToGarage() {
         resetControlInputs()
-        _uiState.value = _uiState.value.copy(screen = AppScreen.GARAGE, isPaused = false)
+        _uiState.value = _uiState.value.copy(
+            screen = AppScreen.GARAGE,
+            garageSubScreen = GarageSubScreen.MAIN,
+            isPaused = false,
+        )
         renderer.returnToGarage()
         soundManager.setMuted(true)
     }

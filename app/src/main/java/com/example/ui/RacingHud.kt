@@ -34,16 +34,24 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -79,6 +87,7 @@ import com.example.game.GameUiState
 import com.example.model.RaceMode
 import com.example.model.SteeringMode
 import com.example.model.TelemetryState
+import com.example.model.WeatherEnvironment
 import com.example.ui.theme.CarbonBorder
 import com.example.ui.theme.CarbonElevated
 import com.example.ui.theme.CarbonSurface
@@ -105,6 +114,7 @@ fun RacingHud(
     onDriftChanged: (Boolean) -> Unit,
     onNitroChanged: (Boolean) -> Unit,
     onCycleCamera: () -> Unit,
+    onCycleWeather: () -> Unit,
     onCycleSteeringMode: () -> Unit,
     onToggleSound: () -> Unit,
     onPauseToggle: () -> Unit,
@@ -222,6 +232,20 @@ fun RacingHud(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val weatherIcon = when (uiState.selectedEnvironment) {
+                    WeatherEnvironment.SUNSET -> Icons.Default.WbTwilight
+                    WeatherEnvironment.ALPINE_DAY -> Icons.Default.WbSunny
+                    WeatherEnvironment.NIGHT_NEON -> Icons.Default.NightlightRound
+                    WeatherEnvironment.RAINY_CITY -> Icons.Default.WaterDrop
+                    WeatherEnvironment.THUNDER_STORM -> Icons.Default.Thunderstorm
+                }
+                HudIconButton(
+                    icon = weatherIcon,
+                    contentDescription = "Switch weather (${uiState.selectedEnvironment.displayName})",
+                    tint = SolarAmber,
+                    onClick = onCycleWeather,
+                    tag = "hud_weather_button",
+                )
                 HudIconButton(
                     icon = Icons.Default.Videocam,
                     contentDescription = "Switch camera (${uiState.cameraMode.displayName})",
@@ -657,12 +681,12 @@ fun RacingHud(
                         )
                         Text(
                             text = if (uiState.selectedRaceMode.hasAi) {
-                                "${formatPositionOrdinal(telemetry.finishPosition)} PLACE!"
+                                if (telemetry.finishPosition == 1) "YOU WIN! 1ST PLACE" else "${formatPositionOrdinal(telemetry.finishPosition)} PLACE"
                             } else {
                                 "SESSION COMPLETE"
                             },
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = TextPrimary,
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 22.sp),
+                            color = if (telemetry.finishPosition == 1) SolarAmber else TextPrimary,
                         )
                         if (telemetry.isNewRecord) {
                             Surface(
@@ -678,6 +702,72 @@ fun RacingHud(
                                 )
                             }
                         }
+
+                        // Earned Coins & Gems Reward Strip
+                        if (uiState.lastEarnedCoins > 0 || uiState.lastEarnedDiamonds > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = SolarAmber.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.6f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("+%,d".format(uiState.lastEarnedCoins), style = MaterialTheme.typography.labelLarge, color = SolarAmber)
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = TelemetryCyan.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.6f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Default.Diamond, contentDescription = null, tint = TelemetryCyan, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("+${uiState.lastEarnedDiamonds}", style = MaterialTheme.typography.labelLarge, color = TelemetryCyan)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Career Win Streak Strip (matching Page 4 progression bar)
+                        val winInSeries = ((uiState.wins - 1).coerceAtLeast(0) % 9) + 1
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            for (step in 1..9) {
+                                val lit = step <= winInSeries && uiState.wins > 0
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(if (lit) NitroEmerald.copy(alpha = 0.28f) else CarbonElevated),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (lit) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = NitroEmerald, modifier = Modifier.size(12.dp))
+                                    }
+                                }
+                            }
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = CarbonElevated,

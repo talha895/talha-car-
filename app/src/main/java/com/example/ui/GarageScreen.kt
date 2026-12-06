@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,23 +26,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.NightlightRound
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Button
@@ -58,6 +66,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -67,12 +77,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.GameUiState
-import com.example.model.CarClassId
 import com.example.model.CarPaint
 import com.example.model.CarSpec
+import com.example.model.CareerEvent
+import com.example.model.ExhaustStyle
+import com.example.model.GarageSubScreen
+import com.example.model.LiveryStyle
+import com.example.model.PerformanceTier
 import com.example.model.RaceMode
+import com.example.model.SpoilerStyle
 import com.example.model.SteeringMode
 import com.example.model.WeatherEnvironment
+import com.example.model.WheelStyle
 import com.example.ui.theme.CarbonBorder
 import com.example.ui.theme.CarbonElevated
 import com.example.ui.theme.CarbonSurface
@@ -87,15 +103,26 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun GarageScreen(
     uiState: GameUiState,
-    onSelectCar: (CarClassId) -> Unit,
+    onSelectTier: (PerformanceTier) -> Unit,
+    onCycleCar: (Int) -> Unit,
+    onRotateGarage: (Float) -> Unit,
+    onSelectSubScreen: (GarageSubScreen) -> Unit,
     onSelectPaint: (CarPaint) -> Unit,
+    onSelectWheels: (WheelStyle) -> Unit,
+    onSelectSpoiler: (SpoilerStyle) -> Unit,
+    onSelectExhaust: (ExhaustStyle) -> Unit,
+    onSelectLivery: (LiveryStyle) -> Unit,
+    onUpgradePart: (String) -> Unit,
     onSelectEnvironment: (WeatherEnvironment) -> Unit,
     onSelectRaceMode: (RaceMode) -> Unit,
     onCycleSteeringMode: () -> Unit,
     onToggleSound: () -> Unit,
+    onLaunchCareerEvent: (CareerEvent) -> Unit,
+    onLaunchPvpDuel: () -> Unit,
     onStartRace: () -> Unit,
 ) {
-    val selectedSpec = CarSpec.byId(uiState.selectedCar)
+    val baseSpec = CarSpec.byId(uiState.selectedCar)
+    val tunedSpec = uiState.upgrades.applyTo(baseSpec)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -104,519 +131,753 @@ fun GarageScreen(
     ) {
         val isWide = maxWidth > 680.dp && maxWidth > maxHeight
 
-        if (isWide) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // Left: Live 3D Showroom Viewport Header & Hero Badge
-                Box(
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .fillMaxHeight(),
-                ) {
-                    GarageTopBrandBar(
-                        bestLapMs = uiState.bestLapMs,
-                        soundEnabled = uiState.soundEnabled,
-                        steeringMode = uiState.steeringMode,
-                        onCycleSteeringMode = onCycleSteeringMode,
-                        onToggleSound = onToggleSound,
-                        modifier = Modifier.align(Alignment.TopStart),
-                    )
-                    CarTitleBadge(
-                        spec = selectedSpec,
-                        paint = uiState.selectedPaint,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(bottom = 8.dp),
-                    )
-                }
+        // Full-area touch drag for spinning the 3D garage car smoothly
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { _, dragAmount ->
+                        onRotateGarage(dragAmount * 0.42f)
+                    }
+                },
+        )
 
-                // Right: Tuning & Race Launch Panel
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    shape = RoundedCornerShape(24.dp),
-                    color = CarbonSurface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, CarbonBorder),
-                ) {
-                    GarageControlDeck(
+        // 1. Subscreen Full Overlays (Career City Grid / PvP VS Duel)
+        when (uiState.garageSubScreen) {
+            GarageSubScreen.CAREER -> {
+                CareerCityOverlay(
+                    uiState = uiState,
+                    onLaunchEvent = onLaunchCareerEvent,
+                    onBack = { onSelectSubScreen(GarageSubScreen.MAIN) },
+                )
+            }
+            GarageSubScreen.PVP_VS -> {
+                PvpVsDuelOverlay(
+                    uiState = uiState,
+                    tunedSpec = tunedSpec,
+                    onChallenge = onLaunchPvpDuel,
+                    onBack = { onSelectSubScreen(GarageSubScreen.MAIN) },
+                )
+            }
+            GarageSubScreen.MAIN, GarageSubScreen.REFIT, GarageSubScreen.UPGRADE -> {
+                if (isWide) {
+                    LandscapeGarageLayout(
                         uiState = uiState,
-                        selectedSpec = selectedSpec,
-                        onSelectCar = onSelectCar,
+                        tunedSpec = tunedSpec,
+                        onSelectTier = onSelectTier,
+                        onCycleCar = onCycleCar,
+                        onSelectSubScreen = onSelectSubScreen,
                         onSelectPaint = onSelectPaint,
+                        onSelectWheels = onSelectWheels,
+                        onSelectSpoiler = onSelectSpoiler,
+                        onSelectExhaust = onSelectExhaust,
+                        onSelectLivery = onSelectLivery,
+                        onUpgradePart = onUpgradePart,
+                        onSelectEnvironment = onSelectEnvironment,
+                        onStartRace = onStartRace,
+                    )
+                } else {
+                    PortraitGarageLayout(
+                        uiState = uiState,
+                        tunedSpec = tunedSpec,
+                        onSelectTier = onSelectTier,
+                        onCycleCar = onCycleCar,
+                        onSelectSubScreen = onSelectSubScreen,
+                        onSelectPaint = onSelectPaint,
+                        onSelectWheels = onSelectWheels,
+                        onSelectSpoiler = onSelectSpoiler,
+                        onSelectExhaust = onSelectExhaust,
+                        onSelectLivery = onSelectLivery,
+                        onUpgradePart = onUpgradePart,
                         onSelectEnvironment = onSelectEnvironment,
                         onSelectRaceMode = onSelectRaceMode,
                         onStartRace = onStartRace,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
                     )
-                }
-            }
-        } else {
-            // Portrait / Compact adaptive layout: Top open for live 3D rotating car, bottom tuning deck
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    GarageTopBrandBar(
-                        bestLapMs = uiState.bestLapMs,
-                        soundEnabled = uiState.soundEnabled,
-                        steeringMode = uiState.steeringMode,
-                        onCycleSteeringMode = onCycleSteeringMode,
-                        onToggleSound = onToggleSound,
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                // Bottom Sheet over gradient so 3D car pops cleanly above
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    CarbonVoid.copy(alpha = 0.82f),
-                                    CarbonVoid.copy(alpha = 0.96f),
-                                ),
-                            ),
-                        ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 600.dp)
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        CarTitleBadge(spec = selectedSpec, paint = uiState.selectedPaint)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = CarbonSurface.copy(alpha = 0.90f),
-                            border = BorderStroke(1.dp, CarbonBorder),
-                        ) {
-                            GarageControlDeck(
-                                uiState = uiState,
-                                selectedSpec = selectedSpec,
-                                onSelectCar = onSelectCar,
-                                onSelectPaint = onSelectPaint,
-                                onSelectEnvironment = onSelectEnvironment,
-                                onSelectRaceMode = onSelectRaceMode,
-                                onStartRace = onStartRace,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                            )
-                        }
-                    }
                 }
             }
         }
+
+        // 2. Persistent Street-Racing Top Resource Header Bar
+        GarageTopResourceBar(
+            uiState = uiState,
+            onBackFromSub = { onSelectSubScreen(GarageSubScreen.MAIN) },
+            onCycleSteeringMode = onCycleSteeringMode,
+            onToggleSound = onToggleSound,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(),
+        )
     }
 }
 
 @Composable
-private fun GarageTopBrandBar(
-    bestLapMs: Long?,
-    soundEnabled: Boolean,
-    steeringMode: SteeringMode,
+private fun GarageTopResourceBar(
+    uiState: GameUiState,
+    onBackFromSub: () -> Unit,
     onCycleSteeringMode: () -> Unit,
     onToggleSound: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        modifier = modifier,
+        color = CarbonVoid.copy(alpha = 0.86f),
+        border = BorderStroke(0.5.dp, CarbonBorder),
     ) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_garage_hero_1796453351589),
-                contentDescription = "Apex Drive paddock artwork",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, RacingCrimson.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
-            )
-            Column {
-                Text(
-                    text = "APEX DRIVE",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextPrimary,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEvents,
-                        contentDescription = null,
-                        tint = SolarAmber,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = if (bestLapMs != null) "BEST ${formatLapTime(bestLapMs)}" else "3D CIRCUIT SERIES",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SolarAmber,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (uiState.garageSubScreen != GarageSubScreen.MAIN) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onBackFromSub)
+                            .testTag("garage_sub_back"),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFFF2E63),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Reply,
+                            contentDescription = "Back to Garage",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .size(18.dp),
+                        )
+                    }
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_garage_hero_1796453351589),
+                        contentDescription = "Apex Street emblem",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, RacingCrimson.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
                     )
                 }
-            }
-        }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier
-                    .testTag("garage_steering_toggle")
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onCycleSteeringMode),
-                color = CarbonSurface.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, CarbonBorder),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        imageVector = if (steeringMode == SteeringMode.TILT) Icons.Default.ScreenRotation else Icons.Default.SportsEsports,
-                        contentDescription = "Steering mode",
-                        tint = TelemetryCyan,
-                        modifier = Modifier.size(16.dp),
-                    )
+                Column {
                     Text(
-                        text = steeringMode.displayName.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "STREET HD",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         color = TextPrimary,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.Star, contentDescription = null, tint = SolarAmber, modifier = Modifier.size(11.dp))
+                        Text(
+                            text = "${uiState.wins}/${uiState.totalRaces} WINS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = SolarAmber,
+                        )
+                    }
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = CarbonSurface.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, CarbonBorder),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = onToggleSound,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("garage_sound_button"),
-                ) {
-                    Icon(
-                        imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = if (soundEnabled) "Mute engine audio" else "Unmute engine audio",
-                        tint = if (soundEnabled) TextPrimary else TextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CarTitleBadge(
-    spec: CarSpec,
-    paint: CarPaint,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        Text(
-            text = spec.name.uppercase(),
-            style = MaterialTheme.typography.headlineLarge,
-            color = TextPrimary,
-        )
-        Text(
-            text = "${spec.tagline} • ${paint.displayName}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-        )
-    }
-}
-
-@Composable
-private fun GarageControlDeck(
-    uiState: GameUiState,
-    selectedSpec: CarSpec,
-    onSelectCar: (CarClassId) -> Unit,
-    onSelectPaint: (CarPaint) -> Unit,
-    onSelectEnvironment: (WeatherEnvironment) -> Unit,
-    onSelectRaceMode: (RaceMode) -> Unit,
-    onStartRace: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // 1. Car Class Selector
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CarSpec.ALL.forEach { car ->
-                val selected = car.id == uiState.selectedCar
-                val bgColor by animateColorAsState(
-                    targetValue = if (selected) RacingCrimson.copy(alpha = 0.22f) else CarbonElevated,
-                    animationSpec = tween(180),
-                    label = "carTabBg",
+                // Coins Counter
+                CurrencyChip(
+                    icon = Icons.Default.MonetizationOn,
+                    value = "%,d".format(uiState.coins),
+                    tint = SolarAmber,
                 )
-                val borderColor by animateColorAsState(
-                    targetValue = if (selected) RacingCrimson else CarbonBorder,
-                    animationSpec = tween(180),
-                    label = "carTabBorder",
+                // Diamonds Counter
+                CurrencyChip(
+                    icon = Icons.Default.Diamond,
+                    value = "${uiState.diamonds}",
+                    tint = TelemetryCyan,
                 )
+
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectCar(car.id) }
-                        .testTag("car_select_${car.id.name.lowercase()}"),
-                    shape = RoundedCornerShape(12.dp),
-                    color = bgColor,
-                    border = BorderStroke(1.dp, borderColor),
+                        .testTag("garage_steering_toggle")
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onCycleSteeringMode),
+                    color = CarbonElevated,
+                    border = BorderStroke(1.dp, CarbonBorder),
+                    shape = RoundedCornerShape(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Icon(
+                        imageVector = if (uiState.steeringMode == SteeringMode.TILT) Icons.Default.ScreenRotation else Icons.Default.SportsEsports,
+                        contentDescription = "Steering mode: ${uiState.steeringMode.displayName}",
+                        tint = TelemetryCyan,
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .size(16.dp),
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = CarbonElevated,
+                    border = BorderStroke(1.dp, CarbonBorder),
+                ) {
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("garage_sound_button"),
                     ) {
-                        Text(
-                            text = car.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) TextPrimary else TextSecondary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${car.topSpeedKmh.toInt()} KM/H",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = if (selected) SolarAmber else TextSecondary,
+                        Icon(
+                            imageVector = if (uiState.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = "Toggle audio",
+                            tint = if (uiState.soundEnabled) TextPrimary else TextSecondary,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
             }
         }
+    }
+}
 
-        // 2. Performance Bars
+@Composable
+private fun CurrencyChip(
+    icon: ImageVector,
+    value: String,
+    tint: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = CarbonElevated,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            StatMeter(
-                label = "SPEED",
-                value = (selectedSpec.topSpeedKmh / 290f).coerceIn(0f, 1f),
-                accent = RacingCrimson,
-                modifier = Modifier.weight(1f),
-            )
-            StatMeter(
-                label = "HANDLING",
-                value = selectedSpec.handling,
-                accent = TelemetryCyan,
-                modifier = Modifier.weight(1f),
-            )
-            StatMeter(
-                label = "NITRO",
-                value = selectedSpec.nitroBoost,
-                accent = NitroEmerald,
-                modifier = Modifier.weight(1f),
+            Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                color = TextPrimary,
             )
         }
+    }
+}
 
-        // 3. Paint Swatches
+@Composable
+private fun LandscapeGarageLayout(
+    uiState: GameUiState,
+    tunedSpec: CarSpec,
+    onSelectTier: (PerformanceTier) -> Unit,
+    onCycleCar: (Int) -> Unit,
+    onSelectSubScreen: (GarageSubScreen) -> Unit,
+    onSelectPaint: (CarPaint) -> Unit,
+    onSelectWheels: (WheelStyle) -> Unit,
+    onSelectSpoiler: (SpoilerStyle) -> Unit,
+    onSelectExhaust: (ExhaustStyle) -> Unit,
+    onSelectLivery: (LiveryStyle) -> Unit,
+    onUpgradePart: (String) -> Unit,
+    onSelectEnvironment: (WeatherEnvironment) -> Unit,
+    onStartRace: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 58.dp, start = 14.dp, end = 14.dp, bottom = 12.dp),
+    ) {
+        // Left Column: Class Tier Selector (D/C/B/A/S) + Car Name/PI + 4 Stat Cards + Upgrade/Refit/Weather
+        Column(
+            modifier = Modifier
+                .width(278.dp)
+                .fillMaxHeight()
+                .align(Alignment.CenterStart),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ClassTierRow(
+                    selectedTier = tunedSpec.id.tier,
+                    onSelectTier = onSelectTier,
+                )
+                CarBannerHeader(spec = tunedSpec)
+
+                if (uiState.garageSubScreen == GarageSubScreen.REFIT) {
+                    RefitWorkshopPanel(
+                        uiState = uiState,
+                        onSelectPaint = onSelectPaint,
+                        onSelectWheels = onSelectWheels,
+                        onSelectSpoiler = onSelectSpoiler,
+                        onSelectExhaust = onSelectExhaust,
+                        onSelectLivery = onSelectLivery,
+                        onBack = { onSelectSubScreen(GarageSubScreen.MAIN) },
+                    )
+                } else if (uiState.garageSubScreen == GarageSubScreen.UPGRADE) {
+                    UpgradeTuningPanel(
+                        uiState = uiState,
+                        onUpgradePart = onUpgradePart,
+                        onBack = { onSelectSubScreen(GarageSubScreen.MAIN) },
+                    )
+                } else {
+                    StreetSpecPanel(spec = tunedSpec)
+                    WeatherStrip(
+                        selectedEnvironment = uiState.selectedEnvironment,
+                        onSelectEnvironment = onSelectEnvironment,
+                    )
+                }
+            }
+
+            // Bottom-left Upgrade / Refit / Weather action tiles
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GarageTileButton(
+                    title = "UPGRADE",
+                    icon = Icons.Default.Build,
+                    accent = SolarAmber,
+                    selected = uiState.garageSubScreen == GarageSubScreen.UPGRADE,
+                    onClick = {
+                        onSelectSubScreen(
+                            if (uiState.garageSubScreen == GarageSubScreen.UPGRADE) GarageSubScreen.MAIN else GarageSubScreen.UPGRADE,
+                        )
+                    },
+                    tag = "tile_upgrade",
+                    modifier = Modifier.weight(1f),
+                )
+                GarageTileButton(
+                    title = "REFIT",
+                    icon = Icons.Default.Palette,
+                    accent = Color(0xFFFF2E63),
+                    selected = uiState.garageSubScreen == GarageSubScreen.REFIT,
+                    onClick = {
+                        onSelectSubScreen(
+                            if (uiState.garageSubScreen == GarageSubScreen.REFIT) GarageSubScreen.MAIN else GarageSubScreen.REFIT,
+                        )
+                    },
+                    tag = "tile_refit",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Right Zone: Car Switcher Arrows (< >) + PVP + CAREER + RACE NOW
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(start = 290.dp, bottom = 70.dp)
+                .fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "PAINT",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+            TurntableArrowButton(isLeft = true, onClick = { onCycleCar(-1) }, tag = "car_prev_arrow")
+            TurntableArrowButton(isLeft = false, onClick = { onCycleCar(1) }, tag = "car_next_arrow")
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StreetCtaButton(
+                label = "PVP",
+                icon = Icons.Default.EmojiEvents,
+                gradient = listOf(Color(0xFFB4780C), SolarAmber),
+                textColor = CarbonVoid,
+                onClick = { onSelectSubScreen(GarageSubScreen.PVP_VS) },
+                tag = "cta_pvp",
+                modifier = Modifier.width(126.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CarPaint.entries.forEach { paint ->
-                    val isSelected = paint == uiState.selectedPaint
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(paint.uiColor)
-                            .border(
-                                width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) Color.White else CarbonBorder,
-                                shape = CircleShape,
-                            )
-                            .clickable { onSelectPaint(paint) }
-                            .testTag("paint_${paint.name.lowercase()}"),
-                        contentAlignment = Alignment.Center,
+            StreetCtaButton(
+                label = "CAREER",
+                icon = Icons.Default.Flag,
+                gradient = listOf(Color(0xFF0A4D9E), TelemetryCyan),
+                textColor = Color.White,
+                onClick = { onSelectSubScreen(GarageSubScreen.CAREER) },
+                tag = "cta_career",
+                modifier = Modifier.width(142.dp),
+            )
+            StreetCtaButton(
+                label = "RACE",
+                icon = Icons.Default.PlayArrow,
+                gradient = listOf(RacingCrimson, Color(0xFFFF5E3A)),
+                textColor = Color.White,
+                onClick = onStartRace,
+                tag = "start_race_button",
+                modifier = Modifier.width(142.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PortraitGarageLayout(
+    uiState: GameUiState,
+    tunedSpec: CarSpec,
+    onSelectTier: (PerformanceTier) -> Unit,
+    onCycleCar: (Int) -> Unit,
+    onSelectSubScreen: (GarageSubScreen) -> Unit,
+    onSelectPaint: (CarPaint) -> Unit,
+    onSelectWheels: (WheelStyle) -> Unit,
+    onSelectSpoiler: (SpoilerStyle) -> Unit,
+    onSelectExhaust: (ExhaustStyle) -> Unit,
+    onSelectLivery: (LiveryStyle) -> Unit,
+    onUpgradePart: (String) -> Unit,
+    onSelectEnvironment: (WeatherEnvironment) -> Unit,
+    onSelectRaceMode: (RaceMode) -> Unit,
+    onStartRace: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = 56.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Top-left Tier Bar + Car Title above the 3D showroom
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ClassTierRow(
+                selectedTier = tunedSpec.id.tier,
+                onSelectTier = onSelectTier,
+            )
+            CarBannerHeader(spec = tunedSpec)
+        }
+
+        // Open middle window with < > arrows flanking the spinning 3D car
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TurntableArrowButton(isLeft = true, onClick = { onCycleCar(-1) }, tag = "car_prev_arrow")
+            TurntableArrowButton(isLeft = false, onClick = { onCycleCar(1) }, tag = "car_next_arrow")
+        }
+
+        // Bottom Workshop / Spec Deck
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Transparent,
+                            CarbonVoid.copy(alpha = 0.88f),
+                            CarbonVoid.copy(alpha = 0.98f),
+                        ),
+                    ),
+                )
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            when (uiState.garageSubScreen) {
+                GarageSubScreen.REFIT -> {
+                    RefitWorkshopPanel(
+                        uiState = uiState,
+                        onSelectPaint = onSelectPaint,
+                        onSelectWheels = onSelectWheels,
+                        onSelectSpoiler = onSelectSpoiler,
+                        onSelectExhaust = onSelectExhaust,
+                        onSelectLivery = onSelectLivery,
+                        onBack = { onSelectSubScreen(GarageSubScreen.MAIN) },
+                    )
+                }
+                GarageSubScreen.UPGRADE -> {
+                    UpgradeTuningPanel(
+                        uiState = uiState,
+                        onUpgradePart = onUpgradePart,
+                        onBack = { onSelectSubScreen(GarageSubScreen.MAIN) },
+                    )
+                }
+                else -> {
+                    StreetSpecPanel(spec = tunedSpec)
+                    WeatherStrip(
+                        selectedEnvironment = uiState.selectedEnvironment,
+                        onSelectEnvironment = onSelectEnvironment,
+                    )
+                    // Quick Paint Swatches + Race Mode
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = paint.displayName,
-                                tint = if (paint == CarPaint.PEARL || paint == CarPaint.SOLAR_GOLD) CarbonVoid else Color.White,
-                                modifier = Modifier.size(16.dp),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        ) {
+                            CarPaint.entries.forEach { paint ->
+                                val isSel = paint == uiState.selectedPaint
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(paint.uiColor)
+                                        .border(if (isSel) 2.dp else 1.dp, if (isSel) Color.White else CarbonBorder, CircleShape)
+                                        .clickable { onSelectPaint(paint) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val modes = RaceMode.entries
+                                    val next = modes[(modes.indexOf(uiState.selectedRaceMode) + 1) % modes.size]
+                                    onSelectRaceMode(next)
+                                },
+                            color = CarbonElevated,
+                            border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = uiState.selectedRaceMode.displayName.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = TelemetryCyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                             )
                         }
                     }
                 }
             }
-        }
 
-        // 4. Environment & Race Mode Chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            WeatherEnvironment.entries.forEach { env ->
-                val selected = env == uiState.selectedEnvironment
-                val icon = when (env) {
-                    WeatherEnvironment.SUNSET -> Icons.Default.WbTwilight
-                    WeatherEnvironment.ALPINE_DAY -> Icons.Default.WbSunny
-                    WeatherEnvironment.NIGHT_NEON -> Icons.Default.NightlightRound
-                }
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelectEnvironment(env) }
-                        .testTag("env_${env.name.lowercase()}"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) SolarAmber.copy(alpha = 0.2f) else CarbonElevated,
-                    border = BorderStroke(1.dp, if (selected) SolarAmber else CarbonBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (selected) SolarAmber else TextSecondary,
-                            modifier = Modifier.size(15.dp),
+            // Bottom Action Row: UPGRADE | REFIT | PVP | CAREER | RACE
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GarageTileButton(
+                    title = "UPGRADE",
+                    icon = Icons.Default.Build,
+                    accent = SolarAmber,
+                    selected = uiState.garageSubScreen == GarageSubScreen.UPGRADE,
+                    onClick = {
+                        onSelectSubScreen(
+                            if (uiState.garageSubScreen == GarageSubScreen.UPGRADE) GarageSubScreen.MAIN else GarageSubScreen.UPGRADE,
                         )
-                        Text(
-                            text = env.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) TextPrimary else TextSecondary,
+                    },
+                    tag = "tile_upgrade",
+                    modifier = Modifier.weight(1f),
+                )
+                GarageTileButton(
+                    title = "REFIT",
+                    icon = Icons.Default.Palette,
+                    accent = Color(0xFFFF2E63),
+                    selected = uiState.garageSubScreen == GarageSubScreen.REFIT,
+                    onClick = {
+                        onSelectSubScreen(
+                            if (uiState.garageSubScreen == GarageSubScreen.REFIT) GarageSubScreen.MAIN else GarageSubScreen.REFIT,
                         )
-                    }
-                }
+                    },
+                    tag = "tile_refit",
+                    modifier = Modifier.weight(1f),
+                )
+                GarageTileButton(
+                    title = "PVP VS",
+                    icon = Icons.Default.EmojiEvents,
+                    accent = TelemetryCyan,
+                    selected = false,
+                    onClick = { onSelectSubScreen(GarageSubScreen.PVP_VS) },
+                    tag = "cta_pvp",
+                    modifier = Modifier.weight(1f),
+                )
             }
-        }
 
-        // 5. Race Mode Selector + Start Race CTA
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RaceMode.entries.forEach { mode ->
-                val selected = mode == uiState.selectedRaceMode
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onSelectRaceMode(mode) }
-                        .testTag("mode_${mode.name.lowercase()}"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) TelemetryCyan.copy(alpha = 0.16f) else CarbonElevated,
-                    border = BorderStroke(1.dp, if (selected) TelemetryCyan else CarbonBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = if (mode == RaceMode.FREE_DRIVE) Icons.Default.Speed else Icons.Default.Flag,
-                            contentDescription = null,
-                            tint = if (selected) TelemetryCyan else TextSecondary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = mode.displayName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = if (selected) TextPrimary else TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StreetCtaButton(
+                    label = "CAREER CITIES",
+                    icon = Icons.Default.Flag,
+                    gradient = listOf(Color(0xFF0A4D9E), Color(0xFF1D9BF0)),
+                    textColor = Color.White,
+                    onClick = { onSelectSubScreen(GarageSubScreen.CAREER) },
+                    tag = "cta_career",
+                    modifier = Modifier.weight(1f),
+                )
+                StreetCtaButton(
+                    label = "START RACE",
+                    icon = Icons.Default.PlayArrow,
+                    gradient = listOf(RacingCrimson, Color(0xFFFF5E3A)),
+                    textColor = Color.White,
+                    onClick = onStartRace,
+                    tag = "start_race_button",
+                    modifier = Modifier.weight(1.15f),
+                )
             }
-        }
-
-        Button(
-            onClick = onStartRace,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .testTag("start_race_button"),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = RacingCrimson,
-                contentColor = Color.White,
-            ),
-        ) {
-            Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "START 3D RACE",
-                style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
-            )
         }
     }
 }
 
 @Composable
-private fun StatMeter(
+private fun ClassTierRow(
+    selectedTier: PerformanceTier,
+    onSelectTier: (PerformanceTier) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PerformanceTier.entries.forEach { tier ->
+            val selected = tier == selectedTier
+            val bg by animateColorAsState(
+                targetValue = if (selected) tier.accentColor.copy(alpha = 0.28f) else CarbonSurface.copy(alpha = 0.85f),
+                animationSpec = tween(160),
+                label = "tierBg",
+            )
+            Surface(
+                modifier = Modifier
+                    .size(width = 38.dp, height = 34.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onSelectTier(tier) }
+                    .testTag("tier_${tier.code.lowercase()}"),
+                shape = RoundedCornerShape(6.dp),
+                color = bg,
+                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) tier.accentColor else CarbonBorder),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = tier.code,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (selected) Color.White else TextSecondary,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarBannerHeader(spec: CarSpec) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xFF0B1C34).copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.name.uppercase(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = spec.tagline,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = spec.id.tier.accentColor.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, spec.id.tier.accentColor),
+            ) {
+                Text(
+                    text = "${spec.basePi}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextPrimary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreetSpecPanel(spec: CarSpec) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = CarbonSurface.copy(alpha = 0.84f),
+        border = BorderStroke(1.dp, CarbonBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SpecStatBar(
+                    label = "TOP SPD",
+                    valueText = "${spec.topSpeedKmh.toInt()} km/h",
+                    progress = (spec.topSpeedKmh / 350f).coerceIn(0f, 1f),
+                    accent = TelemetryCyan,
+                    modifier = Modifier.weight(1f),
+                )
+                SpecStatBar(
+                    label = "ACC",
+                    valueText = "${"%.1f".format(spec.zeroToHundredSec())}s",
+                    progress = ((5.4f - spec.zeroToHundredSec()) / 3.6f).coerceIn(0f, 1f),
+                    accent = TelemetryCyan,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SpecStatBar(
+                    label = "NOS",
+                    valueText = "+${(spec.nitroBoost * 42).toInt()} km/h",
+                    progress = (spec.nitroBoost / 1.15f).coerceIn(0f, 1f),
+                    accent = NitroEmerald,
+                    modifier = Modifier.weight(1f),
+                )
+                SpecStatBar(
+                    label = "OPERATE",
+                    valueText = "${(spec.handling * 100).toInt()}%",
+                    progress = (spec.handling / 1.1f).coerceIn(0f, 1f),
+                    accent = NitroEmerald,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecStatBar(
     label: String,
-    value: Float,
+    valueText: String,
+    progress: Float,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val animatedVal by animateFloatAsState(
-        targetValue = value.coerceIn(0f, 1f),
-        animationSpec = tween(260),
-        label = "stat_$label",
+    val anim by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(240),
+        label = "spec_$label",
     )
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = TextSecondary,
-        )
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TextSecondary)
+            Text(valueText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = TextPrimary)
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -626,10 +887,162 @@ private fun StatMeter(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(animatedVal)
+                    .fillMaxWidth(anim)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(3.dp))
                     .background(accent),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeatherStrip(
+    selectedEnvironment: WeatherEnvironment,
+    onSelectEnvironment: (WeatherEnvironment) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        WeatherEnvironment.entries.forEach { env ->
+            val selected = env == selectedEnvironment
+            val icon = when (env) {
+                WeatherEnvironment.SUNSET -> Icons.Default.WbTwilight
+                WeatherEnvironment.ALPINE_DAY -> Icons.Default.WbSunny
+                WeatherEnvironment.NIGHT_NEON -> Icons.Default.NightlightRound
+                WeatherEnvironment.RAINY_CITY -> Icons.Default.WaterDrop
+                WeatherEnvironment.THUNDER_STORM -> Icons.Default.Thunderstorm
+            }
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onSelectEnvironment(env) }
+                    .testTag("env_${env.name.lowercase()}"),
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) SolarAmber.copy(alpha = 0.22f) else CarbonElevated,
+                border = BorderStroke(1.dp, if (selected) SolarAmber else CarbonBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(icon, contentDescription = null, tint = if (selected) SolarAmber else TextSecondary, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = env.displayName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (selected) TextPrimary else TextSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GarageTileButton(
+    title: String,
+    icon: ImageVector,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) accent.copy(alpha = 0.24f) else CarbonSurface.copy(alpha = 0.92f),
+        border = BorderStroke(1.5.dp, if (selected) accent else accent.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreetCtaButton(
+    label: String,
+    icon: ImageVector,
+    gradient: List<Color>,
+    textColor: Color,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .height(48.dp)
+            .testTag(tag),
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.horizontalGradient(gradient)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold),
+                    color = textColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurntableArrowButton(
+    isLeft: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White.copy(alpha = 0.85f),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (isLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (isLeft) "Previous car" else "Next car",
+                tint = CarbonVoid,
+                modifier = Modifier.size(28.dp),
             )
         }
     }

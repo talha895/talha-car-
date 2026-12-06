@@ -69,17 +69,35 @@ class ParticleSystem(private val maxParticles: Int = 320) {
     }
 
     fun spawnNitroFlame(x: Float, y: Float, z: Float, backX: Float, backZ: Float) {
-        val p = alloc()
-        p.x = x + (Random.nextFloat() - 0.5f) * 0.12f
-        p.y = y + (Random.nextFloat() - 0.5f) * 0.08f
-        p.z = z + (Random.nextFloat() - 0.5f) * 0.12f
-        p.vx = backX * (6f + Random.nextFloat() * 4f)
-        p.vy = (Random.nextFloat() - 0.3f) * 0.5f
-        p.vz = backZ * (6f + Random.nextFloat() * 4f)
-        p.maxLife = 0.18f + Random.nextFloat() * 0.08f
-        p.size = 0.38f
-        p.growth = 0.4f
-        p.r = 0.22f; p.g = 0.78f; p.b = 1.0f; p.a = 0.88f
+        // Inner hot cyan-white plasma jet at exhaust nozzle
+        val core = alloc()
+        core.x = x + (Random.nextFloat() - 0.5f) * 0.06f
+        core.y = y + (Random.nextFloat() - 0.5f) * 0.05f
+        core.z = z + (Random.nextFloat() - 0.5f) * 0.06f
+        core.vx = backX * (8.5f + Random.nextFloat() * 4.5f)
+        core.vy = (Random.nextFloat() - 0.4f) * 0.3f
+        core.vz = backZ * (8.5f + Random.nextFloat() * 4.5f)
+        core.maxLife = 0.11f + Random.nextFloat() * 0.05f
+        core.size = 0.44f
+        core.growth = 0.35f
+        core.r = 0.35f; core.g = 0.88f; core.b = 1.0f; core.a = 0.96f
+
+        // Outer blue-amber-orange afterburner cone trailing behind
+        val trail = alloc()
+        trail.x = x + backX * 0.28f + (Random.nextFloat() - 0.5f) * 0.10f
+        trail.y = y + (Random.nextFloat() - 0.5f) * 0.08f
+        trail.z = z + backZ * 0.28f + (Random.nextFloat() - 0.5f) * 0.10f
+        trail.vx = backX * (11.0f + Random.nextFloat() * 6.0f)
+        trail.vy = (Random.nextFloat() - 0.3f) * 0.45f
+        trail.vz = backZ * (11.0f + Random.nextFloat() * 6.0f)
+        trail.maxLife = 0.16f + Random.nextFloat() * 0.08f
+        trail.size = 0.54f
+        trail.growth = -0.7f
+        if (Random.nextFloat() < 0.55f) {
+            trail.r = 1.0f; trail.g = 0.48f; trail.b = 0.10f; trail.a = 0.88f
+        } else {
+            trail.r = 0.16f; trail.g = 0.62f; trail.b = 1.0f; trail.a = 0.86f
+        }
     }
 
     fun spawnEngineFire(x: Float, y: Float, z: Float) {
@@ -167,6 +185,20 @@ class ParticleSystem(private val maxParticles: Int = 320) {
             p.growth = -0.3f
             p.r = 1.0f; p.g = 0.82f; p.b = 0.22f; p.a = 0.95f
         }
+    }
+
+    fun spawnWaterSpray(x: Float, y: Float, z: Float, backX: Float, backZ: Float) {
+        val p = alloc()
+        p.x = x + (Random.nextFloat() - 0.5f) * 0.22f
+        p.y = y + 0.14f
+        p.z = z + (Random.nextFloat() - 0.5f) * 0.22f
+        p.vx = backX * (3.5f + Random.nextFloat() * 3.0f) + (Random.nextFloat() - 0.5f) * 1.4f
+        p.vy = 1.2f + Random.nextFloat() * 1.6f
+        p.vz = backZ * (3.5f + Random.nextFloat() * 3.0f) + (Random.nextFloat() - 0.5f) * 1.4f
+        p.maxLife = 0.28f + Random.nextFloat() * 0.16f
+        p.size = 0.52f
+        p.growth = 1.6f
+        p.r = 0.78f; p.g = 0.86f; p.b = 0.95f; p.a = 0.36f
     }
 
     fun update(dt: Float) {

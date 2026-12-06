@@ -2,6 +2,7 @@ package com.example.game
 
 import com.example.model.CarClassId
 import com.example.model.CarPaint
+import com.example.model.CarRefit
 import com.example.model.CarSpec
 import com.example.model.ControlInputs
 import com.example.model.RaceMode
@@ -29,6 +30,7 @@ data class CarPose(
     val isOnFire: Boolean,
     val paint: CarPaint,
     val spec: CarSpec,
+    val refit: CarRefit = CarRefit(),
 )
 
 class TrackBombState(
@@ -103,6 +105,7 @@ class CarPhysicsEngine(
         private set
     var shakeIntensity = 0f
         private set
+    @Volatile var wetGripFactor = 1.0f
 
     private var wallHitCooldown = 0f
     private var carHitCooldown = 0f
@@ -118,6 +121,8 @@ class CarPhysicsEngine(
     var playerSpec: CarSpec = CarSpec.ALL.first()
         private set
     var playerPaint: CarPaint = CarPaint.CRIMSON
+        private set
+    var playerRefit: CarRefit = CarRefit()
         private set
     var raceMode: RaceMode = RaceMode.RACE_3_LAPS
         private set
@@ -140,15 +145,20 @@ class CarPhysicsEngine(
     val aiRacers = mutableListOf<AiRacer>()
 
     var onLapCompleted: ((lapTimeMs: Long) -> Unit)? = null
+    var onRaceFinished: ((position: Int, hasAi: Boolean) -> Unit)? = null
 
     fun resetSession(
         spec: CarSpec,
         paint: CarPaint,
         mode: RaceMode,
         savedBestLapMs: Long?,
+        refit: CarRefit = CarRefit(),
+        aiPaceScale: Float = 1.0f,
+        isPvpDuel: Boolean = false,
     ) {
         playerSpec = spec
         playerPaint = paint
+        playerRefit = refit
         raceMode = mode
         bestLapMs = savedBestLapMs
         lastLapMs = null
@@ -203,11 +213,17 @@ class CarPhysicsEngine(
 
         aiRacers.clear()
         if (mode.hasAi) {
-            val rivalConfigs = listOf(
-                Triple(CarClassId.APEX_R, CarPaint.SAPPHIRE, 2.4f to 0.90f),
-                Triple(CarClassId.TITAN_V8, CarPaint.SOLAR_GOLD, -2.4f to 0.85f),
-                Triple(CarClassId.VELOCE_GT, CarPaint.EMERALD, 2.4f to 0.80f),
-            )
+            val rivalConfigs = if (isPvpDuel) {
+                listOf(
+                    Triple(CarClassId.TITAN_V8, CarPaint.PEARL, 2.4f to (0.94f * aiPaceScale)),
+                )
+            } else {
+                listOf(
+                    Triple(CarClassId.APEX_R, CarPaint.SAPPHIRE, 2.4f to (0.90f * aiPaceScale)),
+                    Triple(CarClassId.TITAN_V8, CarPaint.SOLAR_GOLD, -2.4f to (0.85f * aiPaceScale)),
+                    Triple(CarClassId.VELOCE_GT, CarPaint.VENENO_GREEN, 2.4f to (0.80f * aiPaceScale)),
+                )
+            }
             rivalConfigs.forEachIndexed { idx, (carId, rPaint, laneAndPace) ->
                 val d = (track.totalLength - 2f + idx * 7.5f) % track.totalLength
                 val s = track.interpolateAtDistance(d)
@@ -217,7 +233,7 @@ class CarPhysicsEngine(
                     paint = rPaint,
                     trackDistance = d,
                     targetLaneOffset = laneAndPace.first,
-                    baseSpeedFactor = laneAndPace.second,
+                    baseSpeedFactor = laneAndPace.second.coerceIn(0.68f, 1.08f),
                 ).apply {
                     x = p.x
                     y = p.y
@@ -467,8 +483,8 @@ class CarPhysicsEngine(
         val isSlide = !isAirborne && inputs.drift && speedAbs > 11f && abs(steerSmoothed) > 0.15f
         val lateralGrip = when {
             isAirborne -> 0.8f
-            isSlide -> 3.2f + playerSpec.driftControl * 1.4f
-            else -> 9.5f + playerSpec.handling * 3.5f
+            isSlide -> (3.2f + playerSpec.driftControl * 1.4f) * wetGripFactor
+            else -> (9.5f + playerSpec.handling * 3.5f) * wetGripFactor
         }
         val dampedLateral = lateralSpeed * (1f - (lateralGrip * dt).coerceIn(0f, 0.95f))
         isDrifting = isSlide || (!isAirborne && abs(lateralSpeed) > 3.8f && speedAbs > 13f)
@@ -599,6 +615,7 @@ class CarPhysicsEngine(
                 if (currentLap >= raceMode.laps && raceMode != RaceMode.FREE_DRIVE) {
                     raceFinished = true
                     finishPosition = computeRank()
+                    onRaceFinished?.invoke(finishPosition, raceMode.hasAi)
                 } else {
                     currentLap++
                 }
@@ -781,6 +798,7 @@ class CarPhysicsEngine(
         isOnFire = isOnFire,
         paint = playerPaint,
         spec = playerSpec,
+        refit = playerRefit,
     )
 
     fun getAiPoses(): List<CarPose> = aiRacers.map { ai ->
