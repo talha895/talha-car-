@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -64,10 +65,11 @@ class GamePreferencesRepository(private val context: Context) {
         val REFIT_WHEELS = stringPreferencesKey("refit_wheels")
         val REFIT_EXHAUST = stringPreferencesKey("refit_exhaust")
         val REFIT_LIVERY = stringPreferencesKey("refit_livery")
+        val OWNER_UID = stringPreferencesKey("owner_uid")
     }
 
-    val settingsFlow: Flow<SavedGameSettings> = context.dataStore.data.map { prefs ->
-        SavedGameSettings(
+    private fun decodeSettings(prefs: Preferences): SavedGameSettings {
+        return SavedGameSettings(
             selectedCar = prefs[Keys.SELECTED_CAR]?.let { runCatching { CarClassId.valueOf(it) }.getOrNull() }
                 ?: CarClassId.VELOCE_GT,
             selectedPaint = prefs[Keys.SELECTED_PAINT]?.let { runCatching { CarPaint.valueOf(it) }.getOrNull() }
@@ -103,6 +105,21 @@ class GamePreferencesRepository(private val context: Context) {
                     ?: LiveryStyle.RACING_STRIPES,
             ),
         )
+    }
+
+    val settingsFlow: Flow<SavedGameSettings> = context.dataStore.data.map(::decodeSettings)
+
+    suspend fun ensureScopedToUser(userId: String): SavedGameSettings {
+        var resolved = SavedGameSettings()
+        context.dataStore.edit { prefs ->
+            val previousOwner = prefs[Keys.OWNER_UID]
+            if (previousOwner != null && previousOwner != userId) {
+                prefs.clear()
+            }
+            prefs[Keys.OWNER_UID] = userId
+            resolved = decodeSettings(prefs)
+        }
+        return resolved
     }
 
     suspend fun saveCar(carId: CarClassId) {

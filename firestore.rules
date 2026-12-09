@@ -1,0 +1,298 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             request.auth.token.email is string &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email.lower() == 'talhasajidh3@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.selectedCar in ['VELOCE_GT', 'CAMARO_SS', 'APEX_R', 'TITAN_V8', 'VENENO_HYPER'] &&
+             data.selectedPaint in ['CRIMSON', 'SAPPHIRE', 'VENENO_GREEN', 'SOLAR_GOLD', 'NEON_PINK', 'PEARL', 'OBSIDIAN'] &&
+             data.selectedEnvironment in ['SUNSET', 'ALPINE_DAY', 'NIGHT_NEON', 'RAINY_CITY', 'THUNDER_STORM'] &&
+             data.selectedRaceMode in ['FREE_DRIVE', 'CITY_RACE', 'BRIDGE_RACE', 'HIGHWAY_RACE', 'MOUNTAIN_RACE', 'RACE_3_LAPS', 'TIME_TRIAL'] &&
+             data.steeringMode in ['BUTTONS', 'WHEEL', 'TILT'] &&
+             data.soundEnabled is bool &&
+             data.autoDayNightCycle is bool &&
+             (!('bestLapMs' in data) || data.bestLapMs == null || (data.bestLapMs is int && data.bestLapMs > 0 && data.bestLapMs <= 36000000)) &&
+             data.coins is int && data.coins >= 0 && data.coins <= 999999999 &&
+             data.diamonds is int && data.diamonds >= 0 && data.diamonds <= 999999999 &&
+             data.trophies is int && data.trophies >= 0 && data.trophies <= 999999999 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 99999999 &&
+             data.totalRaces is int && data.totalRaces >= 0 && data.totalRaces <= 99999999 &&
+             data.engineLevel is int && data.engineLevel >= 0 && data.engineLevel <= 5 &&
+             data.turboLevel is int && data.turboLevel >= 0 && data.turboLevel <= 5 &&
+             data.tiresLevel is int && data.tiresLevel >= 0 && data.tiresLevel <= 5 &&
+             data.nitroLevel is int && data.nitroLevel >= 0 && data.nitroLevel <= 5 &&
+             data.refitSpoiler in ['STOCK_LIP', 'GT_WING', 'HYPER_CARBON'] &&
+             data.refitWheels in ['ALLOY_SILVER', 'CHROME_VIP', 'GOLD_FORGED', 'CARBON_BLACK'] &&
+             data.refitExhaust in ['DUAL_CHROME', 'QUAD_TITANIUM', 'CENTER_HYPER'] &&
+             data.refitLivery in ['SOLID_GLOSS', 'RACING_STRIPES', 'TWO_TONE_AERO'] &&
+             (!('forceSignOutAt' in data) || data.forceSignOutAt == null || data.forceSignOutAt is timestamp);
+    }
+
+    function isValidRaceRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.trackTitle is string && data.trackTitle.size() >= 1 && data.trackTitle.size() <= 80 &&
+             data.raceMode is string && data.raceMode.size() >= 1 && data.raceMode.size() <= 40 &&
+             data.carName is string && data.carName.size() >= 1 && data.carName.size() <= 40 &&
+             data.position is int && data.position >= 1 && data.position <= 20 &&
+             data.earnedCoins is int && data.earnedCoins >= 0 && data.earnedCoins <= 1000000 &&
+             data.earnedDiamonds is int && data.earnedDiamonds >= 0 && data.earnedDiamonds <= 100000 &&
+             data.pvpDuel is bool &&
+             (!('bestLapMs' in data) || data.bestLapMs == null || (data.bestLapMs is int && data.bestLapMs > 0 && data.bestLapMs <= 36000000));
+    }
+
+    function isValidGameConfig(data) {
+      return data.maintenanceMode is bool &&
+             data.welcomeBonusCoins is int && data.welcomeBonusCoins >= 0 && data.welcomeBonusCoins <= 500000 &&
+             data.rewardMultiplierPercent is int && data.rewardMultiplierPercent >= 50 && data.rewardMultiplierPercent <= 500 &&
+             data.announcementTitle is string && data.announcementTitle.size() <= 80 &&
+             data.announcementBody is string && data.announcementBody.size() <= 240 &&
+             data.featuredEventId is string && data.featuredEventId.size() >= 1 && data.featuredEventId.size() <= 40 &&
+             data.updatedByEmail is string && data.updatedByEmail.size() >= 1 && data.updatedByEmail.size() <= 160 &&
+             (!('globalSignOutBefore' in data) || data.globalSignOutBefore == null || data.globalSignOutBefore is timestamp) &&
+             (!('paymentEnabled' in data) || data.paymentEnabled is bool) &&
+             (!('paymentProviderLabel' in data) || (data.paymentProviderLabel is string && data.paymentProviderLabel.size() <= 60)) &&
+             (!('paymentDisplayAlias' in data) || (data.paymentDisplayAlias is string && data.paymentDisplayAlias.size() <= 80)) &&
+             (!('paymentCheckoutUrl' in data) || (data.paymentCheckoutUrl is string && data.paymentCheckoutUrl.size() <= 300 && (data.paymentCheckoutUrl == '' || data.paymentCheckoutUrl.matches('^https://.*$'))));
+    }
+
+    function isValidPaymentOrder(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 60 &&
+             (!('playerEmail' in data) || data.playerEmail == null || (data.playerEmail is string && data.playerEmail.size() <= 160)) &&
+             data.packId in ['PACK_STARTER', 'PACK_PRO', 'PACK_HYPER'] &&
+             data.packTitle is string && data.packTitle.size() >= 1 && data.packTitle.size() <= 60 &&
+             data.amountPkr is int && data.amountPkr >= 50 && data.amountPkr <= 100000 &&
+             data.coinsReward is int && data.coinsReward >= 0 && data.coinsReward <= 500000 &&
+             data.diamondsReward is int && data.diamondsReward >= 0 && data.diamondsReward <= 5000 &&
+             data.transactionRef is string && data.transactionRef.size() >= 4 && data.transactionRef.size() <= 80 &&
+             data.paymentChannelLabel is string && data.paymentChannelLabel.size() >= 1 && data.paymentChannelLabel.size() <= 60 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 160));
+    }
+
+    function isValidAdminMember(data, adminUid) {
+      return data.uid == adminUid &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 60)) &&
+             data.role in ['SUPER_ADMIN', 'MODERATOR'];
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'selectedCar', 'selectedPaint',
+                         'selectedEnvironment', 'selectedRaceMode', 'steeringMode',
+                         'soundEnabled', 'autoDayNightCycle', 'coins', 'diamonds',
+                         'trophies', 'wins', 'totalRaces', 'engineLevel', 'turboLevel',
+                         'tiresLevel', 'nitroLevel', 'refitSpoiler', 'refitWheels',
+                         'refitExhaust', 'refitLivery', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'photoUrl', 'selectedCar',
+                         'selectedPaint', 'selectedEnvironment', 'selectedRaceMode',
+                         'steeringMode', 'soundEnabled', 'autoDayNightCycle', 'bestLapMs',
+                         'coins', 'diamonds', 'trophies', 'wins', 'totalRaces',
+                         'engineLevel', 'turboLevel', 'tiresLevel', 'nitroLevel',
+                         'refitSpoiler', 'refitWheels', 'refitExhaust', 'refitLivery',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       (request.auth.uid == userId || isAdmin()) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time && (
+                         // Action 1: Sync Google account display metadata
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'email', 'photoUrl', 'updatedAt'
+                         ]) ||
+                         // Action 2: Garage customization & game preferences
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'selectedCar', 'selectedPaint', 'selectedEnvironment',
+                           'selectedRaceMode', 'steeringMode', 'soundEnabled',
+                           'autoDayNightCycle', 'refitSpoiler', 'refitWheels',
+                           'refitExhaust', 'refitLivery', 'updatedAt'
+                         ]) ||
+                         // Action 3: Car upgrades & race rewards / lap record progression
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'coins', 'diamonds', 'trophies', 'wins', 'totalRaces',
+                           'bestLapMs', 'engineLevel', 'turboLevel', 'tiresLevel',
+                           'nitroLevel', 'selectedEnvironment', 'selectedRaceMode',
+                           'updatedAt'
+                         ]) ||
+                         // Action 4: Verified Admin economy/car/stat grant, moderation, or force sign-out
+                         (isAdmin() &&
+                          (!('forceSignOutAt' in incoming()) || incoming().forceSignOutAt == null || (incoming().forceSignOutAt is timestamp && incoming().forceSignOutAt <= request.time)) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'coins', 'diamonds', 'trophies', 'wins', 'totalRaces',
+                            'bestLapMs', 'engineLevel', 'turboLevel', 'tiresLevel',
+                            'nitroLevel', 'selectedCar', 'forceSignOutAt', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+      match /raceHistory/{raceId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(raceId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(raceId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'trackTitle', 'raceMode', 'carName',
+                           'position', 'earnedCoins', 'earnedDiamonds', 'pvpDuel', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'trackTitle', 'raceMode', 'carName',
+                           'position', 'earnedCoins', 'earnedDiamonds', 'pvpDuel',
+                           'bestLapMs', 'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         isValidRaceRecord(incoming());
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(raceId) && (request.auth.uid == userId || isAdmin());
+      }
+    }
+
+    match /game_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll([
+                         'maintenanceMode', 'welcomeBonusCoins', 'rewardMultiplierPercent',
+                         'announcementTitle', 'announcementBody', 'featuredEventId',
+                         'updatedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'maintenanceMode', 'welcomeBonusCoins', 'rewardMultiplierPercent',
+                         'announcementTitle', 'announcementBody', 'featuredEventId',
+                         'updatedByEmail', 'globalSignOutBefore',
+                         'paymentEnabled', 'paymentProviderLabel', 'paymentDisplayAlias', 'paymentCheckoutUrl',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       (!('globalSignOutBefore' in incoming()) || incoming().globalSignOutBefore == null || (incoming().globalSignOutBefore is timestamp && incoming().globalSignOutBefore <= request.time)) &&
+                       isValidGameConfig(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(configId) &&
+                       isValidGameConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       (!('globalSignOutBefore' in incoming()) || incoming().globalSignOutBefore == null || (incoming().globalSignOutBefore is timestamp && incoming().globalSignOutBefore <= request.time)) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'maintenanceMode', 'welcomeBonusCoins', 'rewardMultiplierPercent',
+                         'announcementTitle', 'announcementBody', 'featuredEventId',
+                         'updatedByEmail', 'globalSignOutBefore',
+                         'paymentEnabled', 'paymentProviderLabel', 'paymentDisplayAlias', 'paymentCheckoutUrl',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /payment_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll([
+                         'userId', 'playerName', 'packId', 'packTitle', 'amountPkr',
+                         'coinsReward', 'diamondsReward', 'transactionRef',
+                         'paymentChannelLabel', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'playerName', 'playerEmail', 'packId', 'packTitle', 'amountPkr',
+                         'coinsReward', 'diamondsReward', 'transactionRef',
+                         'paymentChannelLabel', 'status', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidPaymentOrder(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(orderId) &&
+                       isValidPaymentOrder(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().packId == existing().packId &&
+                       incoming().amountPkr == existing().amountPkr &&
+                       incoming().coinsReward == existing().coinsReward &&
+                       incoming().diamondsReward == existing().diamondsReward &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /admins/{adminUid} {
+      allow read, write: if false;
+    }
+  }
+}

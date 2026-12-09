@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "Player Garage Profile",
+      "description": "Authenticated driver profile, currency wallet, car customization, and career stats.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "selectedCar": {
+          "type": "string",
+          "enum": ["VELOCE_GT", "CAMARO_SS", "APEX_R", "TITAN_V8", "VENENO_HYPER"]
+        },
+        "selectedPaint": {
+          "type": "string",
+          "enum": ["CRIMSON", "SAPPHIRE", "VENENO_GREEN", "SOLAR_GOLD", "NEON_PINK", "PEARL", "OBSIDIAN"]
+        },
+        "selectedEnvironment": {
+          "type": "string",
+          "enum": ["SUNSET", "ALPINE_DAY", "NIGHT_NEON", "RAINY_CITY", "THUNDER_STORM"]
+        },
+        "selectedRaceMode": {
+          "type": "string",
+          "enum": ["FREE_DRIVE", "CITY_RACE", "BRIDGE_RACE", "HIGHWAY_RACE", "MOUNTAIN_RACE", "RACE_3_LAPS", "TIME_TRIAL"]
+        },
+        "steeringMode": {
+          "type": "string",
+          "enum": ["BUTTONS", "WHEEL", "TILT"]
+        },
+        "soundEnabled": { "type": "boolean" },
+        "autoDayNightCycle": { "type": "boolean" },
+        "bestLapMs": { "type": "integer" },
+        "coins": { "type": "integer" },
+        "diamonds": { "type": "integer" },
+        "trophies": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "totalRaces": { "type": "integer" },
+        "engineLevel": { "type": "integer" },
+        "turboLevel": { "type": "integer" },
+        "tiresLevel": { "type": "integer" },
+        "nitroLevel": { "type": "integer" },
+        "refitSpoiler": {
+          "type": "string",
+          "enum": ["STOCK_LIP", "GT_WING", "HYPER_CARBON"]
+        },
+        "refitWheels": {
+          "type": "string",
+          "enum": ["ALLOY_SILVER", "CHROME_VIP", "GOLD_FORGED", "CARBON_BLACK"]
+        },
+        "refitExhaust": {
+          "type": "string",
+          "enum": ["DUAL_CHROME", "QUAD_TITANIUM", "CENTER_HYPER"]
+        },
+        "refitLivery": {
+          "type": "string",
+          "enum": ["SOLID_GLOSS", "RACING_STRIPES", "TWO_TONE_AERO"]
+        },
+        "forceSignOutAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "selectedCar", "selectedPaint",
+        "selectedEnvironment", "selectedRaceMode", "steeringMode",
+        "soundEnabled", "autoDayNightCycle", "coins", "diamonds",
+        "trophies", "wins", "totalRaces", "engineLevel", "turboLevel",
+        "tiresLevel", "nitroLevel", "refitSpoiler", "refitWheels",
+        "refitExhaust", "refitLivery", "createdAt", "updatedAt"
+      ]
+    },
+    "RaceRecord": {
+      "title": "Completed Race Log Entry",
+      "description": "Immutable race completion record stored under a player's personal history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "trackTitle": { "type": "string" },
+        "raceMode": { "type": "string" },
+        "carName": { "type": "string" },
+        "position": { "type": "integer" },
+        "earnedCoins": { "type": "integer" },
+        "earnedDiamonds": { "type": "integer" },
+        "pvpDuel": { "type": "boolean" },
+        "bestLapMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "trackTitle", "raceMode", "carName",
+        "position", "earnedCoins", "earnedDiamonds", "pvpDuel", "createdAt"
+      ]
+    },
+    "GameConfig": {
+      "title": "Live Game Operations Config",
+      "description": "Admin-managed live configuration for reward multipliers, maintenance mode, and announcements.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "welcomeBonusCoins": { "type": "integer" },
+        "rewardMultiplierPercent": { "type": "integer" },
+        "announcementTitle": { "type": "string" },
+        "announcementBody": { "type": "string" },
+        "featuredEventId": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "globalSignOutBefore": { "type": "string", "format": "date-time" },
+        "paymentEnabled": { "type": "boolean" },
+        "paymentProviderLabel": { "type": "string" },
+        "paymentDisplayAlias": { "type": "string" },
+        "paymentCheckoutUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "maintenanceMode", "welcomeBonusCoins", "rewardMultiplierPercent",
+        "announcementTitle", "announcementBody", "featuredEventId",
+        "updatedByEmail", "createdAt", "updatedAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "Admin Access Record",
+      "description": "Explicitly authorized admin UIDs managed by the super admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "MODERATOR"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "PaymentOrder": {
+      "title": "Top-Up Payment Verification Order",
+      "description": "Player-submitted transaction reference from hosted checkout awaiting owner approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "playerName": { "type": "string" },
+        "playerEmail": { "type": "string" },
+        "packId": { "type": "string", "enum": ["PACK_STARTER", "PACK_PRO", "PACK_HYPER"] },
+        "packTitle": { "type": "string" },
+        "amountPkr": { "type": "integer" },
+        "coinsReward": { "type": "integer" },
+        "diamondsReward": { "type": "integer" },
+        "transactionRef": { "type": "string" },
+        "paymentChannelLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "playerName", "packId", "packTitle", "amountPkr",
+        "coinsReward", "diamondsReward", "transactionRef",
+        "paymentChannelLabel", "status", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only player garage profile, readable and adjustable by verified admin."
+    },
+    "/users/{userId}/raceHistory/{raceId}": {
+      "schema": { "$ref": "#/entities/RaceRecord" },
+      "description": "Immutable race history log under each user."
+    },
+    "/game_config/{configId}": {
+      "schema": { "$ref": "#/entities/GameConfig" },
+      "description": "Live game and hosted checkout configuration managed by the owner."
+    },
+    "/payment_orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Player top-up orders verified and approved exclusively by the owner."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Disabled collection; admin control is locked strictly to owner email."
+    }
+  }
+}

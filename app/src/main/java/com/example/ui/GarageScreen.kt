@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Diamond
@@ -78,6 +79,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,6 +133,8 @@ fun GarageScreen(
     onLaunchCareerEvent: (CareerEvent) -> Unit,
     onLaunchPvpDuel: () -> Unit,
     onOpenWorldMap: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenStore: () -> Unit = {},
     onStartRace: () -> Unit,
 ) {
     val baseSpec = CarSpec.byId(uiState.selectedCar)
@@ -219,6 +224,8 @@ fun GarageScreen(
             onBackFromSub = { onSelectSubScreen(GarageSubScreen.MAIN) },
             onCycleSteeringMode = onCycleSteeringMode,
             onToggleSound = onToggleSound,
+            onOpenProfile = onOpenProfile,
+            onOpenStore = onOpenStore,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth(),
@@ -232,6 +239,8 @@ private fun GarageTopResourceBar(
     onBackFromSub: () -> Unit,
     onCycleSteeringMode: () -> Unit,
     onToggleSound: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenStore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -332,18 +341,29 @@ private fun GarageTopResourceBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Coins Counter
-                CurrencyChip(
-                    icon = Icons.Default.MonetizationOn,
-                    value = "%,d".format(uiState.coins),
-                    tint = SolarAmber,
-                )
-                // Diamonds Counter
-                CurrencyChip(
-                    icon = Icons.Default.Diamond,
-                    value = "${uiState.diamonds}",
-                    tint = TelemetryCyan,
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenStore)
+                        .testTag("garage_open_store_button")
+                        .semantics { contentDescription = "Open Top-Up Store" },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Coins Counter
+                    CurrencyChip(
+                        icon = Icons.Default.MonetizationOn,
+                        value = "%,d".format(uiState.coins),
+                        tint = SolarAmber,
+                    )
+                    // Diamonds Counter + Store Plus
+                    CurrencyChip(
+                        icon = Icons.Default.Diamond,
+                        value = "${uiState.diamonds}",
+                        tint = TelemetryCyan,
+                        showAddBadge = true,
+                    )
+                }
 
                 Surface(
                     modifier = Modifier
@@ -383,6 +403,29 @@ private fun GarageTopResourceBar(
                         )
                     }
                 }
+
+                // Driver Google Profile / Sign Out chip
+                Surface(
+                    modifier = Modifier
+                        .testTag("garage_profile_button")
+                        .semantics { contentDescription = "Driver profile and cloud sync" }
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenProfile),
+                    shape = CircleShape,
+                    color = TelemetryCyan.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.7f)),
+                ) {
+                    Box(
+                        modifier = Modifier.size(34.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = uiState.driverName.firstOrNull()?.uppercaseChar()?.toString() ?: "G",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                            color = TelemetryCyan,
+                        )
+                    }
+                }
             }
         }
     }
@@ -393,6 +436,7 @@ private fun CurrencyChip(
     icon: ImageVector,
     value: String,
     tint: Color,
+    showAddBadge: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
@@ -410,6 +454,14 @@ private fun CurrencyChip(
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                 color = TextPrimary,
             )
+            if (showAddBadge) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Top up store",
+                    tint = NitroEmerald,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
         }
     }
 }

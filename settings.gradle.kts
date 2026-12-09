@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ApexDrive"
 
-include(":app")
+include(":app", ":adminpanel")
