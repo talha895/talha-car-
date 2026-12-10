@@ -55,22 +55,37 @@ jobs:
       - name: Create temporary debug keystore
         run: |
           if [ ! -f "./debug.keystore" ]; then
-            "${JAVA_HOME}/bin/keytool" -genkeypair -noprompt \
-              -keystore ./debug.keystore \
-              -storetype PKCS12 \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000
+            if [ -s "./debug.keystore.base64" ]; then
+              tr -d '\n\r ' < ./debug.keystore.base64 | base64 --decode > ./debug.keystore
+            else
+              "${JAVA_HOME}/bin/keytool" -genkeypair -noprompt \
+                -keystore ./debug.keystore \
+                -storetype PKCS12 \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -dname "CN=Android Debug,O=Android,C=US" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000
+            fi
           fi
           if [ ! -f "./debug.keystore" ] || [ ! -s "./debug.keystore" ]; then
             echo "ERROR: ./debug.keystore could not be created."
             exit 1
           fi
           echo "Temporary debug keystore is ready."
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ]; then
+            mkdir -p "$SDK_ROOT/licenses"
+            SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+            fi
+          fi
 
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace --no-daemon
@@ -136,17 +151,15 @@ jobs:
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
 
-          RELEASE_NOTES=$(cat <<EOF
-- This is an automatically generated debug APK.
-- Built by GitHub Actions.
-- GitHub Actions run number: ${GITHUB_RUN_NUMBER}
-- GitHub Actions run attempt: ${GITHUB_RUN_ATTEMPT}
-- Source commit SHA: ${GITHUB_SHA}
-- APK is intended for testing.
-- APK is not a Play Store production release.
-- APK is signed only with a temporary debug keystore.
-EOF
-          )
+          RELEASE_NOTES=$(printf '%s\n' \
+            "- This is an automatically generated debug APK." \
+            "- Built by GitHub Actions." \
+            "- GitHub Actions run number: ${GITHUB_RUN_NUMBER}" \
+            "- GitHub Actions run attempt: ${GITHUB_RUN_ATTEMPT}" \
+            "- Source commit SHA: ${GITHUB_SHA}" \
+            "- APK is intended for testing." \
+            "- APK is not a Play Store production release." \
+            "- APK is signed only with a temporary debug keystore.")
 
           gh release create "$RELEASE_TAG" "$ASSET_PATH" \
             --title "$RELEASE_TITLE" \
