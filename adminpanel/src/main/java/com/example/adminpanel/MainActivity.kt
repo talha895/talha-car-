@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.adminpanel.auth.attemptAutoSignIn
 import com.example.adminpanel.auth.authStateFlow
+import com.example.adminpanel.auth.isFirebaseInitialized
 import com.example.adminpanel.auth.signOut
 import com.example.adminpanel.data.AdminRepository
 import com.example.adminpanel.ui.AdminAccessGateScreen
@@ -48,9 +49,20 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AdminAppContent() {
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) { isFirebaseInitialized(context) }
+
+    if (!isFirebaseReady) {
+        AdminAuthScreen(
+            isCheckingSession = false,
+            isFirebaseReady = false,
+            onAuthSuccess = {},
+        )
+        return
+    }
+
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isCheckingSession by remember { mutableStateOf(auth.currentUser == null) }
@@ -73,6 +85,7 @@ private fun AdminAppContent() {
     if (user == null) {
         AdminAuthScreen(
             isCheckingSession = isCheckingSession,
+            isFirebaseReady = true,
             onAuthSuccess = { isCheckingSession = false },
         )
     } else {
@@ -97,8 +110,16 @@ private fun AuthenticatedAdminSession(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val dbResId = app.resources.getIdentifier(
+                    "firestore_database_id",
+                    "string",
+                    app.packageName,
+                )
+                val db = if (dbResId != 0) {
+                    FirebaseFirestore.getInstance(app.getString(dbResId))
+                } else {
+                    FirebaseFirestore.getInstance()
+                }
                 AdminViewModel(
                     currentUserId = user.uid,
                     adminEmail = user.email,

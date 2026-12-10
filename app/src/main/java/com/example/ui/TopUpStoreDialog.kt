@@ -79,6 +79,7 @@ fun TopUpStoreDialog(
     ordersState: CloudUiState<List<PlayerPaymentOrder>>,
     isSubmitting: Boolean,
     feedbackMessage: String?,
+    isOfflineMode: Boolean = false,
     onSubmitOrder: (TopUpPack, String) -> Unit,
     onClearFeedback: () -> Unit,
     onDismiss: () -> Unit,
@@ -187,10 +188,10 @@ fun TopUpStoreDialog(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = if (checkoutAvailable) {
-                                "Pay securely through $storeAlias ($providerLabel), then submit your Receipt / Transaction ID below."
-                            } else {
-                                "Hosted checkout is currently disabled by the Admin. Once enabled in Live Ops, you can pay and submit orders here."
+                            text = when {
+                                isOfflineMode -> "Top-Up Store is unavailable in Offline Mode because Firebase configuration is missing from this build."
+                                checkoutAvailable -> "Pay securely through $storeAlias ($providerLabel), then submit your Receipt / Transaction ID below."
+                                else -> "Hosted checkout is currently disabled by the Admin. Once enabled in Live Ops, you can pay and submit orders here."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,

@@ -82,9 +82,11 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AuthScreen(
     isCheckingSession: Boolean,
+    isFirebaseReady: Boolean = true,
     externalNotice: String? = null,
     onDismissNotice: () -> Unit = {},
     onAuthSuccess: () -> Unit,
+    onEnterOfflineMode: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -215,7 +217,11 @@ fun AuthScreen(
                     }
 
                     Text(
-                        text = "Sign in with Google to create your personal racer account and save cars, coins, upgrades & race records in the cloud.",
+                        text = if (isFirebaseReady) {
+                            "Sign in with Google to create your personal racer account and save cars, coins, upgrades & race records in the cloud."
+                        } else {
+                            "Offline Racing Build: Firebase configuration (google-services.json) is not bundled in this APK, so cloud sign-in is disabled. Your garage, upgrades & laps still save locally on this device."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary,
                         textAlign = TextAlign.Center,
@@ -229,14 +235,22 @@ fun AuthScreen(
                         AuthFeatureRow(
                             icon = Icons.Default.CloudDone,
                             tint = NitroEmerald,
-                            title = "Firebase Cloud Garage",
-                            subtitle = "Cars, upgrades & coins stay safe across devices",
+                            title = if (isFirebaseReady) "Firebase Cloud Garage" else "Local Device Garage",
+                            subtitle = if (isFirebaseReady) {
+                                "Cars, upgrades & coins stay safe across devices"
+                            } else {
+                                "Cars, upgrades, coins & tuning save offline on your phone"
+                            },
                         )
                         AuthFeatureRow(
                             icon = Icons.Default.EmojiEvents,
                             tint = SolarAmber,
-                            title = "Cloud Race History & Best Laps",
-                            subtitle = "Every victory and record saved to your profile",
+                            title = if (isFirebaseReady) "Cloud Race History & Best Laps" else "Career, Duels & Best Laps",
+                            subtitle = if (isFirebaseReady) {
+                                "Every victory and record saved to your profile"
+                            } else {
+                                "Race AI rivals and record personal best lap times"
+                            },
                         )
                         AuthFeatureRow(
                             icon = Icons.Default.Public,
@@ -246,105 +260,149 @@ fun AuthScreen(
                         )
                     }
 
-                    val bannerText = statusMessage ?: externalNotice
-                    AnimatedVisibility(visible = bannerText != null) {
+                    if (!isFirebaseReady) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = RacingCrimson.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, RacingCrimson.copy(alpha = 0.5f)),
+                            color = SolarAmber.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.5f)),
                         ) {
                             Text(
-                                text = bannerText.orEmpty(),
+                                text = "Cloud sync & Google Sign-In require google-services.json (available in AI Studio APK builds).",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFFFB4BE),
+                                color = SolarAmber,
                                 modifier = Modifier.padding(12.dp),
                                 textAlign = TextAlign.Center,
                             )
                         }
-                    }
 
-                    val busy = isCheckingSession || isSigningIn
-                    Button(
-                        onClick = {
-                            statusMessage = null
-                            onDismissNotice()
-                            isSigningIn = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isSigningIn = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isSigningIn = false
-                                    statusMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isSigningIn = false
-                                    statusMessage = "Sign-in was cancelled. Select a Google account to enter the garage."
-                                },
+                        Button(
+                            onClick = onEnterOfflineMode,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("offline_mode_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NitroEmerald,
+                                contentColor = CarbonVoid,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DirectionsCar,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
                             )
-                        },
-                        enabled = !busy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("google_sign_in_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF0F172A),
-                            disabledContainerColor = Color.White.copy(alpha = 0.6f),
-                            disabledContentColor = Color(0xFF0F172A),
-                        ),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = RacingCrimson,
-                                strokeWidth = 2.5.dp,
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = if (isCheckingSession) "Checking Google Session..." else "Signing in...",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(RacingCrimson.copy(alpha = 0.12f))
-                                    .border(1.dp, RacingCrimson.copy(alpha = 0.4f), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Login,
-                                    contentDescription = null,
-                                    tint = RacingCrimson,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            }
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Sign in with Google",
+                                text = "Play Offline (Local Garage)",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                 ),
                             )
                         }
-                    }
+                    } else {
+                        val bannerText = statusMessage ?: externalNotice
+                        AnimatedVisibility(visible = bannerText != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = RacingCrimson.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, RacingCrimson.copy(alpha = 0.5f)),
+                            ) {
+                                Text(
+                                    text = bannerText.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFFB4BE),
+                                    modifier = Modifier.padding(12.dp),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
 
-                    Text(
-                        text = "New racers get an instant cloud account automatically — supports 1,000+ players.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                    )
+                        val busy = isCheckingSession || isSigningIn
+                        Button(
+                            onClick = {
+                                statusMessage = null
+                                onDismissNotice()
+                                isSigningIn = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
+                                        isSigningIn = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningIn = false
+                                        statusMessage = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isSigningIn = false
+                                        statusMessage = "Sign-in was cancelled. Select a Google account to enter the garage."
+                                    },
+                                )
+                            },
+                            enabled = !busy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .minimumInteractiveComponentSize()
+                                .testTag("google_sign_in_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF0F172A),
+                                disabledContainerColor = Color.White.copy(alpha = 0.6f),
+                                disabledContentColor = Color(0xFF0F172A),
+                            ),
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = RacingCrimson,
+                                    strokeWidth = 2.5.dp,
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = if (isCheckingSession) "Checking Google Session..." else "Signing in...",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(RacingCrimson.copy(alpha = 0.12f))
+                                        .border(1.dp, RacingCrimson.copy(alpha = 0.4f), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Login,
+                                        contentDescription = null,
+                                        tint = RacingCrimson,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Sign in with Google",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "New racers get an instant cloud account automatically — supports 1,000+ players.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

@@ -1,7 +1,7 @@
 package com.example.data
 
+import android.annotation.SuppressLint
 import android.content.Context
-import com.example.R
 import com.example.model.CarClassId
 import com.example.model.CarPaint
 import com.example.model.CarRefit
@@ -27,15 +27,22 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+@SuppressLint("DiscouragedApi")
+private fun resolveFirestore(context: Context): FirebaseFirestore {
+    val appCtx = context.applicationContext ?: context
+    val resId = appCtx.resources.getIdentifier("firestore_database_id", "string", appCtx.packageName)
+    return if (resId != 0) {
+        FirebaseFirestore.getInstance(appCtx.getString(resId))
+    } else {
+        FirebaseFirestore.getInstance()
+    }
+}
+
 class PlayerCloudRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(resolveFirestore(context))
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }

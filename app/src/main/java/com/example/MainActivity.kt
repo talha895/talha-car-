@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.authStateFlow
+import com.example.auth.isFirebaseInitialized
 import com.example.auth.signOut
 import com.example.data.GamePreferencesRepository
 import com.example.data.PlayerCloudRepository
@@ -72,6 +73,31 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) { isFirebaseInitialized(context) }
+    var offlineModeActive by remember { mutableStateOf(false) }
+
+    if (!isFirebaseReady) {
+        if (!offlineModeActive) {
+            AuthScreen(
+                isCheckingSession = false,
+                isFirebaseReady = false,
+                onAuthSuccess = {},
+                onEnterOfflineMode = { offlineModeActive = true },
+            )
+        } else {
+            OfflineGameSession(
+                onExitOfflineMode = { offlineModeActive = false },
+            )
+        }
+        return
+    }
+
+    OnlineAppContent()
+}
+
+@Composable
+private fun OnlineAppContent() {
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val context = LocalContext.current
@@ -98,6 +124,7 @@ fun AppContent() {
     if (user == null) {
         AuthScreen(
             isCheckingSession = isCheckingSession,
+            isFirebaseReady = true,
             externalNotice = pendingSignOutNotice,
             onDismissNotice = { pendingSignOutNotice = null },
             onAuthSuccess = {
@@ -120,6 +147,39 @@ fun AppContent() {
 }
 
 @Composable
+private fun OfflineGameSession(
+    onExitOfflineMode: () -> Unit,
+) {
+    val viewModel: GameViewModel = viewModel(
+        key = "offline_local_driver",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                GameViewModel(
+                    currentUserId = "offline_local_driver",
+                    driverDisplayName = "Offline Racer",
+                    driverEmail = "Local Garage Mode",
+                    cloudRepo = null,
+                    prefsRepo = GamePreferencesRepository(app.applicationContext),
+                    authSessionSignInMs = 0L,
+                )
+            }
+        }
+    )
+
+    GameSessionContent(
+        viewModel = viewModel,
+        onPerformSignOut = { done ->
+            done()
+            onExitOfflineMode()
+        },
+        onForcedSignOut = { onExitOfflineMode() },
+    )
+}
+
+@Composable
 private fun AuthenticatedGameSession(
     user: FirebaseUser,
     credentialManager: CredentialManager,
@@ -135,8 +195,16 @@ private fun AuthenticatedGameSession(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val dbResId = app.resources.getIdentifier(
+                    "firestore_database_id",
+                    "string",
+                    app.packageName,
+                )
+                val db = if (dbResId != 0) {
+                    FirebaseFirestore.getInstance(app.getString(dbResId))
+                } else {
+                    FirebaseFirestore.getInstance()
+                }
                 GameViewModel(
                     currentUserId = user.uid,
                     driverDisplayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Street Racer",
@@ -149,6 +217,26 @@ private fun AuthenticatedGameSession(
         }
     )
 
+    val scope = rememberCoroutineScope()
+    GameSessionContent(
+        viewModel = viewModel,
+        onPerformSignOut = { done ->
+            signOut(
+                credentialManager = credentialManager,
+                scope = scope,
+                onSignOutComplete = done,
+            )
+        },
+        onForcedSignOut = onForcedSignOut,
+    )
+}
+
+@Composable
+private fun GameSessionContent(
+    viewModel: GameViewModel,
+    onPerformSignOut: (onComplete: () -> Unit) -> Unit,
+    onForcedSignOut: (String) -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val raceHistoryState by viewModel.raceHistoryState.collectAsStateWithLifecycle()
@@ -164,7 +252,6 @@ private fun AuthenticatedGameSession(
     var isSigningOut by remember { mutableStateOf(false) }
     var glView by remember { mutableStateOf<GLSurfaceView?>(null) }
 
-    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(forceSignOutReason) {
@@ -172,17 +259,13 @@ private fun AuthenticatedGameSession(
         if (reason != null && !isSigningOut) {
             isSigningOut = true
             viewModel.prepareForSignOut()
-            signOut(
-                credentialManager = credentialManager,
-                scope = scope,
-                onSignOutComplete = {
-                    isSigningOut = false
-                    showProfileDialog = false
-                    showTopUpStore = false
-                    showWorldMap = false
-                    onForcedSignOut(reason)
-                },
-            )
+            onPerformSignOut {
+                isSigningOut = false
+                showProfileDialog = false
+                showTopUpStore = false
+                showWorldMap = false
+                onForcedSignOut(reason)
+            }
         }
     }
 
@@ -329,14 +412,10 @@ private fun AuthenticatedGameSession(
                 onSignOut = {
                     isSigningOut = true
                     viewModel.prepareForSignOut()
-                    signOut(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        onSignOutComplete = {
-                            isSigningOut = false
-                            showProfileDialog = false
-                        },
-                    )
+                    onPerformSignOut {
+                        isSigningOut = false
+                        showProfileDialog = false
+                    }
                 },
             )
         }
@@ -347,6 +426,7 @@ private fun AuthenticatedGameSession(
                 ordersState = myPaymentOrdersState,
                 isSubmitting = isSubmittingOrder,
                 feedbackMessage = storeFeedback,
+                isOfflineMode = uiState.isOfflineMode,
                 onSubmitOrder = viewModel::submitTopUpOrder,
                 onClearFeedback = viewModel::clearStoreFeedback,
                 onDismiss = {

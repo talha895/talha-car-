@@ -1,7 +1,7 @@
 package com.example.adminpanel.data
 
+import android.annotation.SuppressLint
 import android.content.Context
-import com.example.adminpanel.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -19,15 +19,22 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+@SuppressLint("DiscouragedApi")
+private fun resolveAdminFirestore(context: Context): FirebaseFirestore {
+    val appCtx = context.applicationContext ?: context
+    val resId = appCtx.resources.getIdentifier("firestore_database_id", "string", appCtx.packageName)
+    return if (resId != 0) {
+        FirebaseFirestore.getInstance(appCtx.getString(resId))
+    } else {
+        FirebaseFirestore.getInstance()
+    }
+}
+
 class AdminRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(resolveAdminFirestore(context))
 
     companion object {
         const val SUPER_ADMIN_EMAIL = "talhasajidh3@gmail.com"

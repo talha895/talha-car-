@@ -149,18 +149,19 @@ fun DriverProfileDialog(
                 }
 
                 // Cloud sync status chip
+                val chipColor = when {
+                    uiState.isOfflineMode -> SolarAmber
+                    uiState.cloudSyncError == null -> NitroEmerald
+                    else -> RacingCrimson
+                }
+                val chipText = when {
+                    uiState.isOfflineMode -> "Offline Local Garage (Cloud sync disabled)"
+                    else -> uiState.cloudSyncError ?: "Firebase Cloud Garage synced"
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (uiState.cloudSyncError == null) {
-                        NitroEmerald.copy(alpha = 0.14f)
-                    } else {
-                        RacingCrimson.copy(alpha = 0.14f)
-                    },
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (uiState.cloudSyncError == null) NitroEmerald.copy(alpha = 0.5f)
-                        else RacingCrimson.copy(alpha = 0.5f),
-                    ),
+                    color = chipColor.copy(alpha = 0.14f),
+                    border = BorderStroke(0.8.dp, chipColor.copy(alpha = 0.5f)),
                 ) {
                     Row(
                         modifier = Modifier
@@ -170,15 +171,19 @@ fun DriverProfileDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = if (uiState.cloudSyncError == null) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                            imageVector = if (!uiState.isOfflineMode && uiState.cloudSyncError == null) {
+                                Icons.Default.CloudDone
+                            } else {
+                                Icons.Default.CloudOff
+                            },
                             contentDescription = null,
-                            tint = if (uiState.cloudSyncError == null) NitroEmerald else RacingCrimson,
+                            tint = chipColor,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = uiState.cloudSyncError ?: "Firebase Cloud Garage synced",
+                            text = chipText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (uiState.cloudSyncError == null) NitroEmerald else Color(0xFFFFB4BE),
+                            color = if (uiState.cloudSyncError != null && !uiState.isOfflineMode) Color(0xFFFFB4BE) else chipColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -267,7 +272,11 @@ fun DriverProfileDialog(
                                         modifier = Modifier.size(20.dp),
                                     )
                                     Text(
-                                        text = "Complete a race to log your results to Firebase.",
+                                        text = if (uiState.isOfflineMode) {
+                                            "Race rewards and upgrades save locally on this device in Offline Mode."
+                                        } else {
+                                            "Complete a race to log your results to Firebase."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary,
                                     )
@@ -369,7 +378,7 @@ fun DriverProfileDialog(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Sign Out",
+                            text = if (uiState.isOfflineMode) "Exit Offline Mode" else "Sign Out",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         )
                     }

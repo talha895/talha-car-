@@ -33,6 +33,7 @@ import com.example.model.TelemetryState
 import com.example.model.WeatherEnvironment
 import com.example.model.WheelStyle
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -41,7 +42,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -73,13 +73,14 @@ data class GameUiState(
     val driverName: String = "Street Racer",
     val driverEmail: String? = null,
     val cloudSyncError: String? = null,
+    val isOfflineMode: Boolean = false,
 )
 
 class GameViewModel(
     val currentUserId: String,
     driverDisplayName: String,
     driverEmail: String?,
-    private val cloudRepo: PlayerCloudRepository,
+    private val cloudRepo: PlayerCloudRepository?,
     private val prefsRepo: GamePreferencesRepository,
     private val authSessionSignInMs: Long = 0L,
 ) : ViewModel() {
@@ -91,6 +92,7 @@ class GameViewModel(
         GameUiState(
             driverName = driverDisplayName.ifBlank { "Street Racer" },
             driverEmail = driverEmail,
+            isOfflineMode = cloudRepo == null,
         )
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
@@ -114,40 +116,48 @@ class GameViewModel(
     val storeFeedback: StateFlow<String?> = _storeFeedback.asStateFlow()
 
     val myPaymentOrdersState: StateFlow<CloudUiState<List<PlayerPaymentOrder>>> =
-        cloudRepo.observeMyPaymentOrders(currentUserId)
-            .map<List<PlayerPaymentOrder>, CloudUiState<List<PlayerPaymentOrder>>> { CloudUiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing payment orders", rootError)
-                emit(CloudUiState.Error(rootError.message ?: "Failed to load orders"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = CloudUiState.Loading,
-            )
+        if (cloudRepo == null) {
+            MutableStateFlow<CloudUiState<List<PlayerPaymentOrder>>>(CloudUiState.Success(emptyList())).asStateFlow()
+        } else {
+            cloudRepo.observeMyPaymentOrders(currentUserId)
+                .map<List<PlayerPaymentOrder>, CloudUiState<List<PlayerPaymentOrder>>> { CloudUiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing payment orders", rootError)
+                    emit(CloudUiState.Error(rootError.message ?: "Failed to load orders"))
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                    initialValue = CloudUiState.Loading,
+                )
+        }
 
     val raceHistoryState: StateFlow<CloudUiState<List<RaceRecord>>> =
-        cloudRepo.observeRaceHistory(currentUserId)
-            .map<List<RaceRecord>, CloudUiState<List<RaceRecord>>> { CloudUiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing race history", rootError)
-                emit(CloudUiState.Error(rootError.message ?: "Failed to load race history"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = CloudUiState.Loading,
-            )
+        if (cloudRepo == null) {
+            MutableStateFlow<CloudUiState<List<RaceRecord>>>(CloudUiState.Success(emptyList())).asStateFlow()
+        } else {
+            cloudRepo.observeRaceHistory(currentUserId)
+                .map<List<RaceRecord>, CloudUiState<List<RaceRecord>>> { CloudUiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing race history", rootError)
+                    emit(CloudUiState.Error(rootError.message ?: "Failed to load race history"))
+                }
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                    initialValue = CloudUiState.Loading,
+                )
+        }
 
     val renderer: GameGLRenderer = GameGLRenderer(
         track = track,
@@ -224,22 +234,24 @@ class GameViewModel(
                 prefsRepo.saveCurrencyAndStats(newCoins, newDiamonds, newTrophies, newWins, newTotal)
                 syncProgressionToCloud(updated)
 
-                val trackLabel = if (cur.isPvpDuel) "PvP Rival Duel" else cur.activeCareerEvent.trackTitle
-                val carName = CarSpec.byId(cur.selectedCar).name
-                cloudRepo.recordCompletedRace(
-                    userId = currentUserId,
-                    trackTitle = trackLabel,
-                    raceMode = cur.selectedRaceMode.name,
-                    carName = carName,
-                    position = position,
-                    earnedCoins = baseCoins,
-                    earnedDiamonds = baseDiamonds,
-                    pvpDuel = cur.isPvpDuel,
-                    bestLapMs = _telemetry.value.bestLapTimeMs,
-                ).onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        cloudSyncError = err.localizedMessage ?: "Failed to save race log"
-                    )
+                if (cloudRepo != null) {
+                    val trackLabel = if (cur.isPvpDuel) "PvP Rival Duel" else cur.activeCareerEvent.trackTitle
+                    val carName = CarSpec.byId(cur.selectedCar).name
+                    cloudRepo.recordCompletedRace(
+                        userId = currentUserId,
+                        trackTitle = trackLabel,
+                        raceMode = cur.selectedRaceMode.name,
+                        carName = carName,
+                        position = position,
+                        earnedCoins = baseCoins,
+                        earnedDiamonds = baseDiamonds,
+                        pvpDuel = cur.isPvpDuel,
+                        bestLapMs = _telemetry.value.bestLapTimeMs,
+                    ).onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            cloudSyncError = err.localizedMessage ?: "Failed to save race log"
+                        )
+                    }
                 }
             }
         }
@@ -248,7 +260,12 @@ class GameViewModel(
             val saved: SavedGameSettings = prefsRepo.ensureScopedToUser(currentUserId)
             applySavedSettings(saved)
 
-            val firebaseUser = Firebase.auth.currentUser
+            if (cloudRepo == null) return@launch
+
+            val firebaseUser = runCatching {
+                FirebaseApp.getInstance()
+                Firebase.auth.currentUser
+            }.getOrNull()
             if (firebaseUser != null && firebaseUser.uid == currentUserId) {
                 cloudRepo.ensureProfileInitialized(firebaseUser, saved)
                     .onFailure { err ->
@@ -342,8 +359,9 @@ class GameViewModel(
     }
 
     private fun syncCustomizationToCloud(state: GameUiState = _uiState.value) {
+        val repo = cloudRepo ?: return
         viewModelScope.launch {
-            cloudRepo.syncGarageCustomization(
+            repo.syncGarageCustomization(
                 userId = currentUserId,
                 selectedCar = state.selectedCar,
                 selectedPaint = state.selectedPaint,
@@ -366,8 +384,9 @@ class GameViewModel(
     }
 
     private fun syncProgressionToCloud(state: GameUiState = _uiState.value) {
+        val repo = cloudRepo ?: return
         viewModelScope.launch {
-            cloudRepo.syncProgression(
+            repo.syncProgression(
                 userId = currentUserId,
                 coins = state.coins,
                 diamonds = state.diamonds,
@@ -660,6 +679,11 @@ class GameViewModel(
 
     fun submitTopUpOrder(pack: TopUpPack, transactionRef: String) {
         if (_isSubmittingOrder.value) return
+        val repo = cloudRepo
+        if (repo == null) {
+            _storeFeedback.value = "Top-Up Store is unavailable in Offline Mode."
+            return
+        }
         val status = _liveStatus.value
         val checkoutUrl = status?.paymentCheckoutUrl?.trim().orEmpty()
         if (status?.paymentEnabled != true || !checkoutUrl.startsWith("https://")) {
@@ -671,7 +695,7 @@ class GameViewModel(
         _isSubmittingOrder.value = true
         _storeFeedback.value = null
         viewModelScope.launch {
-            cloudRepo.submitPaymentOrder(
+            repo.submitPaymentOrder(
                 userId = currentUserId,
                 playerName = state.driverName,
                 playerEmail = state.driverEmail,

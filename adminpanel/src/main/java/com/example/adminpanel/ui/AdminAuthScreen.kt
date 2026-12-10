@@ -68,6 +68,7 @@ import com.example.adminpanel.ui.theme.AdminVoid
 @Composable
 fun AdminAuthScreen(
     isCheckingSession: Boolean,
+    isFirebaseReady: Boolean = true,
     onAuthSuccess: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -133,7 +134,7 @@ fun AdminAuthScreen(
                     textAlign = TextAlign.Center,
                 )
 
-                AnimatedVisibility(visible = statusMessage != null) {
+                if (!isFirebaseReady) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -141,72 +142,89 @@ fun AdminAuthScreen(
                         border = BorderStroke(1.dp, AdminCrimson.copy(alpha = 0.5f)),
                     ) {
                         Text(
-                            text = statusMessage.orEmpty(),
+                            text = "Firebase configuration (google-services.json) is missing in this APK build. Download the Admin Panel APK directly from AI Studio to sign in and manage cloud players.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFFFB4BE),
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(14.dp),
                             textAlign = TextAlign.Center,
                         )
                     }
-                }
+                } else {
+                    AnimatedVisibility(visible = statusMessage != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = AdminCrimson.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, AdminCrimson.copy(alpha = 0.5f)),
+                        ) {
+                            Text(
+                                text = statusMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFFB4BE),
+                                modifier = Modifier.padding(12.dp),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
 
-                val busy = isCheckingSession || isSigningIn
-                Button(
-                    onClick = {
-                        statusMessage = null
-                        isSigningIn = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isSigningIn = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isSigningIn = false
-                                statusMessage = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isSigningIn = false
-                                statusMessage = "Sign-in was cancelled. Select an admin Google account to continue."
-                            },
-                        )
-                    },
-                    enabled = !busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .minimumInteractiveComponentSize()
-                        .testTag("admin_google_sign_in_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AdminCyan,
-                        contentColor = AdminVoid,
-                    ),
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = AdminVoid,
-                            strokeWidth = 2.5.dp,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = if (isCheckingSession) "Checking Session..." else "Signing in...",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Login,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Sign in with Google",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        )
+                    val busy = isCheckingSession || isSigningIn
+                    Button(
+                        onClick = {
+                            statusMessage = null
+                            isSigningIn = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isSigningIn = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isSigningIn = false
+                                    statusMessage = msg
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    isSigningIn = false
+                                    statusMessage = "Sign-in was cancelled. Select an admin Google account to continue."
+                                },
+                            )
+                        },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("admin_google_sign_in_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AdminCyan,
+                            contentColor = AdminVoid,
+                        ),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = AdminVoid,
+                                strokeWidth = 2.5.dp,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = if (isCheckingSession) "Checking Session..." else "Signing in...",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Login,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Sign in with Google",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            )
+                        }
                     }
                 }
             }
