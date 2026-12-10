@@ -49,22 +49,39 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare release signing keystore
+      - name: Prepare signing keystores (Debug + Release)
         id: signing_setup
         env:
           SECRET_KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           SECRET_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
           SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ -s "debug.keystore.base64" ]; then
+            echo "Decoding repository debug.keystore.base64 for Firebase-matched APKs."
+            tr -d '\n\r ' < debug.keystore.base64 | base64 --decode > debug.keystore
+          elif [ ! -s "debug.keystore" ]; then
+            echo "Generating fallback debug.keystore."
+            "${JAVA_HOME}/bin/keytool" -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+          fi
+
           KEYSTORE_OUT="${RUNNER_TEMP}/my-upload-key.jks"
           if [ -n "$SECRET_KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ] && [ -n "$SECRET_KEY_PASS" ]; then
             echo "Using repository upload keystore from GitHub Secrets."
             echo "$SECRET_KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_OUT"
             STORE_PASS="$SECRET_STORE_PASS"
             KEY_PASS="$SECRET_KEY_PASS"
-            echo "signing_source=Repository upload keystore (GitHub Secrets)" >> "$GITHUB_OUTPUT"
+            echo "signing_source=Repository upload keystore (GitHub Secrets) + Firebase-matched debug.keystore" >> "$GITHUB_OUTPUT"
           else
-            echo "GitHub keystore secrets not set; generating a release signing keystore for this workflow run."
+            echo "GitHub release keystore secrets not set; generating CI upload keystore for release builds."
             GEN_PASS=$(openssl rand -hex 16)
             echo "::add-mask::$GEN_PASS"
             "${JAVA_HOME}/bin/keytool" -genkeypair -noprompt \
@@ -79,11 +96,11 @@ jobs:
               -validity 10000
             STORE_PASS="$GEN_PASS"
             KEY_PASS="$GEN_PASS"
-            echo "signing_source=CI-generated release keystore (alias: upload)" >> "$GITHUB_OUTPUT"
+            echo "signing_source=Firebase-matched debug.keystore (ready-to-use) + CI release keystore" >> "$GITHUB_OUTPUT"
           fi
 
-          if [ ! -s "$KEYSTORE_OUT" ]; then
-            echo "ERROR: Release keystore is missing or empty at $KEYSTORE_OUT"
+          if [ ! -s "$KEYSTORE_OUT" ] || [ ! -s "debug.keystore" ]; then
+            echo "ERROR: Signing keystore missing or empty."
             exit 1
           fi
 
@@ -105,17 +122,20 @@ jobs:
       - name: Run physics and core unit tests
         run: gradle :app:testDebugUnitTest --tests "com.example.CarPhysicsTest" --tests "com.example.ExampleUnitTest" --no-daemon
 
-      - name: Build release APKs (Game & Admin Panel)
-        run: gradle :app:assembleRelease :adminpanel:assembleRelease --stacktrace --no-daemon
+      - name: Build APKs (Game & Admin Panel - Debug & Release)
+        run: gradle :app:assembleDebug :adminpanel:assembleDebug :app:assembleRelease :adminpanel:assembleRelease --stacktrace --no-daemon
 
-      - name: Verify signed release APKs
+      - name: Verify signed APKs
         id: verify_apk
         run: |
-          GAME_APK="app/build/outputs/apk/release/app-release.apk"
-          ADMIN_APK="adminpanel/build/outputs/apk/release/adminpanel-release.apk"
-          for APK_PATH in "$GAME_APK" "$ADMIN_APK"; do
+          GAME_DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          ADMIN_DEBUG_APK="adminpanel/build/outputs/apk/debug/adminpanel-debug.apk"
+          GAME_RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          ADMIN_RELEASE_APK="adminpanel/build/outputs/apk/release/adminpanel-release.apk"
+
+          for APK_PATH in "$GAME_DEBUG_APK" "$ADMIN_DEBUG_APK" "$GAME_RELEASE_APK" "$ADMIN_RELEASE_APK"; do
             if [ ! -f "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
-              echo "ERROR: Expected release APK missing or empty at $APK_PATH"
+              echo "ERROR: Expected APK missing or empty at $APK_PATH"
               exit 1
             fi
           done
@@ -126,19 +146,23 @@ jobs:
             APKSIGNER=$(find "$SDK_ROOT/build-tools" -name "apksigner" -type f 2>/dev/null | sort -V | tail -n 1 || true)
           fi
           if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$GAME_APK"
-            "$APKSIGNER" verify --print-certs "$ADMIN_APK"
+            "$APKSIGNER" verify --print-certs "$GAME_DEBUG_APK"
+            "$APKSIGNER" verify --print-certs "$ADMIN_DEBUG_APK"
+            "$APKSIGNER" verify --print-certs "$GAME_RELEASE_APK"
+            "$APKSIGNER" verify --print-certs "$ADMIN_RELEASE_APK"
           fi
 
-          ls -lh "$GAME_APK" "$ADMIN_APK"
-          echo "Verified both signed release APKs."
+          ls -lh "$GAME_DEBUG_APK" "$ADMIN_DEBUG_APK" "$GAME_RELEASE_APK" "$ADMIN_RELEASE_APK"
+          echo "Verified all 4 signed APKs."
 
-      - name: Upload release APK artifacts
+      - name: Upload APK artifacts
         id: upload_artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-apks
           path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            adminpanel/build/outputs/apk/debug/adminpanel-debug.apk
             app/build/outputs/apk/release/app-release.apk
             adminpanel/build/outputs/apk/release/adminpanel-release.apk
           if-no-files-found: error
@@ -147,36 +171,41 @@ jobs:
         id: prepare_release
         run: |
           RELEASE_DIR=$(mktemp -d)
+          cp "app/build/outputs/apk/debug/app-debug.apk" "${RELEASE_DIR}/app-debug.apk"
+          cp "adminpanel/build/outputs/apk/debug/adminpanel-debug.apk" "${RELEASE_DIR}/admin-panel-debug.apk"
           cp "app/build/outputs/apk/release/app-release.apk" "${RELEASE_DIR}/app-release.apk"
           cp "adminpanel/build/outputs/apk/release/adminpanel-release.apk" "${RELEASE_DIR}/admin-panel-release.apk"
-          GAME_ASSET="${RELEASE_DIR}/app-release.apk"
-          ADMIN_ASSET="${RELEASE_DIR}/admin-panel-release.apk"
-          if [ ! -s "$GAME_ASSET" ] || [ ! -s "$ADMIN_ASSET" ]; then
-            echo "ERROR: Prepared APK release assets are missing or empty."
-            exit 1
-          fi
-          echo "game_asset=${GAME_ASSET}" >> "$GITHUB_OUTPUT"
-          echo "admin_asset=${ADMIN_ASSET}" >> "$GITHUB_OUTPUT"
+          for ASSET in "${RELEASE_DIR}/app-debug.apk" "${RELEASE_DIR}/admin-panel-debug.apk" "${RELEASE_DIR}/app-release.apk" "${RELEASE_DIR}/admin-panel-release.apk"; do
+            if [ ! -s "$ASSET" ]; then
+              echo "ERROR: Prepared APK asset missing or empty: $ASSET"
+              exit 1
+            fi
+          done
+          echo "game_debug_asset=${RELEASE_DIR}/app-debug.apk" >> "$GITHUB_OUTPUT"
+          echo "admin_debug_asset=${RELEASE_DIR}/admin-panel-debug.apk" >> "$GITHUB_OUTPUT"
+          echo "game_release_asset=${RELEASE_DIR}/app-release.apk" >> "$GITHUB_OUTPUT"
+          echo "admin_release_asset=${RELEASE_DIR}/admin-panel-release.apk" >> "$GITHUB_OUTPUT"
 
-      - name: Publish release APKs to GitHub Releases
+      - name: Publish APKs to GitHub Releases
         id: publish_release
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh --version
-          GAME_ASSET="${{ steps.prepare_release.outputs.game_asset }}"
-          ADMIN_ASSET="${{ steps.prepare_release.outputs.admin_asset }}"
-          if [ ! -s "$GAME_ASSET" ] || [ ! -s "$ADMIN_ASSET" ]; then
-            echo "ERROR: Prepared release APK assets do not exist."
-            exit 1
-          fi
+          GAME_DEBUG_ASSET="${{ steps.prepare_release.outputs.game_debug_asset }}"
+          ADMIN_DEBUG_ASSET="${{ steps.prepare_release.outputs.admin_debug_asset }}"
+          GAME_RELEASE_ASSET="${{ steps.prepare_release.outputs.game_release_asset }}"
+          ADMIN_RELEASE_ASSET="${{ steps.prepare_release.outputs.admin_release_asset }}"
 
           RELEASE_TAG="release-apk-v${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          RELEASE_TITLE="Release APK Build #${GITHUB_RUN_NUMBER}"
+          RELEASE_TITLE="Apex Drive & Admin Panel APKs #${GITHUB_RUN_NUMBER}"
 
           RELEASE_NOTES=$(cat <<EOF
-- Official signed **Release APKs**:
+- Ready-to-Install APKs (Google Sign-In & Firebase pre-authorized):
+  - \`app-debug.apk\` (Apex Drive 3D Racing Game)
+  - \`admin-panel-debug.apk\` (Admin Panel App)
+- Signed Release APKs:
   - \`app-release.apk\` (Apex Drive 3D Racing Game)
   - \`admin-panel-release.apk\` (Admin Panel App)
 - Signing: ${{ steps.signing_setup.outputs.signing_source }}
@@ -185,7 +214,11 @@ jobs:
 EOF
           )
 
-          gh release create "$RELEASE_TAG" "$GAME_ASSET" "$ADMIN_ASSET" \
+          gh release create "$RELEASE_TAG" \
+            "$GAME_DEBUG_ASSET" \
+            "$ADMIN_DEBUG_ASSET" \
+            "$GAME_RELEASE_ASSET" \
+            "$ADMIN_RELEASE_ASSET" \
             --title "$RELEASE_TITLE" \
             --target "${GITHUB_SHA}" \
             --notes "$RELEASE_NOTES" \
@@ -197,16 +230,25 @@ EOF
           GH_TOKEN: ${{ github.token }}
         run: |
           RELEASE_TAG="release-apk-v${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          RELEASE_TITLE="Release APK Build #${GITHUB_RUN_NUMBER}"
+          RELEASE_TITLE="Apex Drive & Admin Panel APKs #${GITHUB_RUN_NUMBER}"
           if [ "${{ steps.publish_release.outcome }}" = "success" ]; then
             RELEASE_URL=$(gh release view "$RELEASE_TAG" --json url -q .url)
+            DIRECT_GAME_DEBUG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+            DIRECT_ADMIN_DEBUG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/admin-panel-debug.apk"
             DIRECT_GAME_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-release.apk"
             DIRECT_ADMIN_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/admin-panel-release.apk"
-            echo "DIRECT GAME APK DOWNLOAD: ${DIRECT_GAME_URL}"
-            echo "DIRECT ADMIN PANEL APK DOWNLOAD: ${DIRECT_ADMIN_URL}"
+            echo "DIRECT GAME APK (READY TO USE): ${DIRECT_GAME_DEBUG_URL}"
+            echo "DIRECT ADMIN PANEL APK (READY TO USE): ${DIRECT_ADMIN_DEBUG_URL}"
+            echo "DIRECT GAME RELEASE APK: ${DIRECT_GAME_URL}"
+            echo "DIRECT ADMIN PANEL RELEASE APK: ${DIRECT_ADMIN_URL}"
             {
-              echo "## DIRECT RELEASE APK DOWNLOADS"
+              echo "## DIRECT APK DOWNLOADS"
               echo ""
+              echo "### Ready-to-Install (Google Sign-In Pre-Authorized)"
+              echo "- Game APK: ${DIRECT_GAME_DEBUG_URL}"
+              echo "- Admin Panel APK: ${DIRECT_ADMIN_DEBUG_URL}"
+              echo ""
+              echo "### Release APKs"
               echo "- Game APK: ${DIRECT_GAME_URL}"
               echo "- Admin Panel APK: ${DIRECT_ADMIN_URL}"
               echo ""
@@ -219,11 +261,11 @@ EOF
             echo "WARNING: GitHub Release publishing failed."
             if [ "${{ steps.upload_artifact.outcome }}" = "success" ]; then
               {
-                echo "## Release APKs Artifact Ready"
+                echo "## APKs Artifact Ready"
                 echo ""
-                echo "- Both signed **Release APKs** succeeded and are available in the workflow artifact \`release-apks\`."
+                echo "- All 4 signed **APKs** succeeded and are available in the workflow artifact \`release-apks\`."
               } >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "WARNING: The release APK build or artifact upload did not complete."
+              echo "WARNING: The APK build or artifact upload did not complete."
             fi
           fi

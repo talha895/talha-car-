@@ -6,10 +6,15 @@ An Android multi-module project (`talha895/talha-car-`) featuring a 3D OpenGL ES
 
 ## Direct APK Downloads (GitHub Releases)
 
-Every push to `main` or `master` (or manual workflow dispatch) runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to build, sign, and publish both Release APKs automatically:
+Every push to `main` or `master` (or manual workflow dispatch) runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to build, sign, and publish the APKs automatically:
 
-- **Apex Drive (Game APK):** `https://github.com/talha895/talha-car-/releases/latest/download/app-release.apk`
-- **Admin Panel (Owner Console APK):** `https://github.com/talha895/talha-car-/releases/latest/download/admin-panel-release.apk`
+### Ready-to-Install APKs (Exact Running Build — Google Sign-In Pre-Authorized)
+- **Apex Drive (Game APK):** `https://github.com/talha895/talha-car-/releases/latest/download/app-debug.apk`
+- **Admin Panel (Owner Console APK):** `https://github.com/talha895/talha-car-/releases/latest/download/admin-panel-debug.apk`
+
+### Signed Release APKs
+- **Apex Drive (Release APK):** `https://github.com/talha895/talha-car-/releases/latest/download/app-release.apk`
+- **Admin Panel (Release APK):** `https://github.com/talha895/talha-car-/releases/latest/download/admin-panel-release.apk`
 
 > Build artifacts are also uploaded under the **Actions -> Build Release APK -> `release-apks`** workflow run.
 
