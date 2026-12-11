@@ -145,7 +145,11 @@ fun WorldMapOverlay(
                 .fillMaxSize()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         ) {
-            val isWide = maxWidth > 680.dp
+            val isWide = maxWidth > maxHeight && maxWidth >= 520.dp
+            val isCompactHeight = maxHeight < 430.dp
+            val topPad = if (isCompactHeight) 48.dp else 52.dp
+            val bottomPad = if (isCompactHeight) 96.dp else 114.dp
+            val legendWidth = if (maxWidth > 720.dp) 188.dp else 172.dp
             val density = LocalDensity.current
 
             // Interactive Grand Island Map Canvas + Pin Overlay
@@ -153,9 +157,9 @@ fun WorldMapOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        start = if (isWide) 196.dp else 0.dp,
-                        top = 52.dp,
-                        bottom = 114.dp,
+                        start = if (isWide) legendWidth + 8.dp else 0.dp,
+                        top = topPad,
+                        bottom = bottomPad,
                     )
                     .clip(RoundedCornerShape(22.dp))
                     .background(
@@ -344,8 +348,8 @@ fun WorldMapOverlay(
                 MapLegendPanel(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(top = 54.dp, bottom = 118.dp)
-                        .width(188.dp),
+                        .padding(top = topPad, bottom = bottomPad)
+                        .width(legendWidth),
                     onClose = if (isWide) null else ({ showLegend = false }),
                 )
             }
@@ -432,7 +436,7 @@ fun WorldMapOverlay(
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 4.dp else 8.dp),
             ) {
                 Row(
                     modifier = Modifier
@@ -472,7 +476,7 @@ fun WorldMapOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = if (isCompactHeight) 7.dp else 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

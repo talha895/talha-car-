@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -146,18 +149,20 @@ fun RacingHud(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         val isCompactPortrait = maxWidth < 520.dp
+        val isCompactHeight = maxHeight < 430.dp
+        val useCompactControls = isCompactPortrait || isCompactHeight
 
         // Top HUD Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = if (isCompactHeight) 6.dp else 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
             // Left: Position & Lap Pill + Mini-map
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 5.dp else 8.dp)) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = CarbonVoid.copy(alpha = 0.72f),
@@ -243,7 +248,7 @@ fun RacingHud(
                     trafficDots = telemetry.trafficMapDots,
                     nextCheckpointDot = telemetry.nextCheckpointMapDot,
                     onClick = onOpenWorldMap,
-                    modifier = Modifier.size(if (isCompactPortrait) 88.dp else 106.dp),
+                    modifier = Modifier.size(if (useCompactControls) 82.dp else 106.dp),
                 )
             }
 
@@ -536,7 +541,7 @@ fun RacingHud(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = if (isCompactHeight) 8.dp else 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom,
                 ) {
@@ -545,7 +550,7 @@ fun RacingHud(
                         onSteerLeftChanged = onSteerLeftChanged,
                         onSteerRightChanged = onSteerRightChanged,
                         onAnalogSteerChanged = onAnalogSteerChanged,
-                        compact = false,
+                        compact = useCompactControls,
                     )
                     SpeedometerCluster(telemetry = telemetry)
                     PedalControlCluster(
@@ -554,7 +559,7 @@ fun RacingHud(
                         onBrakeChanged = onBrakeChanged,
                         onDriftChanged = onDriftChanged,
                         onNitroChanged = onNitroChanged,
-                        compact = false,
+                        compact = useCompactControls,
                     )
                 }
             }
@@ -570,16 +575,19 @@ fun RacingHud(
             ) {
                 Surface(
                     modifier = Modifier
-                        .padding(24.dp)
-                        .width(320.dp),
+                        .padding(16.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 340.dp),
                     shape = RoundedCornerShape(22.dp),
                     color = CarbonSurface,
                     border = BorderStroke(1.dp, CarbonBorder),
                 ) {
                     Column(
-                        modifier = Modifier.padding(22.dp),
+                        modifier = Modifier
+                            .padding(if (isCompactHeight) 16.dp else 22.dp)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp),
                     ) {
                         Text(
                             text = "RACE PAUSED",
@@ -645,22 +653,25 @@ fun RacingHud(
             ) {
                 Surface(
                     modifier = Modifier
-                        .padding(24.dp)
-                        .width(330.dp),
+                        .padding(16.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 340.dp),
                     shape = RoundedCornerShape(22.dp),
                     color = CarbonSurface,
                     border = BorderStroke(1.5.dp, RacingCrimson),
                 ) {
                     Column(
-                        modifier = Modifier.padding(22.dp),
+                        modifier = Modifier
+                            .padding(if (isCompactHeight) 16.dp else 22.dp)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.LocalFireDepartment,
                             contentDescription = null,
                             tint = RacingCrimson,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(if (isCompactHeight) 32.dp else 44.dp),
                         )
                         Text(
                             text = "CAR EXPLODED!",
@@ -726,22 +737,25 @@ fun RacingHud(
             ) {
                 Surface(
                     modifier = Modifier
-                        .padding(24.dp)
-                        .width(340.dp),
+                        .padding(16.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 360.dp),
                     shape = RoundedCornerShape(24.dp),
                     color = CarbonSurface,
                     border = BorderStroke(1.5.dp, if (telemetry.finishPosition == 1) SolarAmber else RacingCrimson),
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier
+                            .padding(if (isCompactHeight) 16.dp else 24.dp)
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
                             contentDescription = null,
                             tint = if (telemetry.finishPosition == 1) SolarAmber else TelemetryCyan,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(if (isCompactHeight) 34.dp else 44.dp),
                         )
                         Text(
                             text = if (uiState.selectedRaceMode.hasAi) {

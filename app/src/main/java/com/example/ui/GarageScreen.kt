@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -145,7 +147,7 @@ fun GarageScreen(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        val isWide = maxWidth > 680.dp && maxWidth > maxHeight
+        val isWide = maxWidth > maxHeight && maxWidth >= 520.dp
 
         // Full-area touch drag for spinning the 3D garage car smoothly
         Box(
@@ -485,20 +487,28 @@ private fun LandscapeGarageLayout(
     onOpenWorldMap: () -> Unit,
     onStartRace: () -> Unit,
 ) {
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 58.dp, start = 14.dp, end = 14.dp, bottom = 12.dp),
+            .padding(top = 56.dp, start = 12.dp, end = 12.dp, bottom = 10.dp),
     ) {
+        val leftColWidth = if (maxWidth > 760.dp) 278.dp else 244.dp
+        val compactHeight = maxHeight < 410.dp
+
         // Left Column: Class Tier Selector (D/C/B/A/S) + Car Name/PI + 4 Stat Cards + Upgrade/Refit/Weather
         Column(
             modifier = Modifier
-                .width(278.dp)
+                .width(leftColWidth)
                 .fillMaxHeight()
                 .align(Alignment.CenterStart),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 ClassTierRow(
                     selectedTier = tunedSpec.id.tier,
                     onSelectTier = onSelectTier,
@@ -536,7 +546,7 @@ private fun LandscapeGarageLayout(
                 }
             }
 
-            // Bottom-left Upgrade / Refit / Weather action tiles
+            // Bottom-left Upgrade / Refit action tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -570,11 +580,11 @@ private fun LandscapeGarageLayout(
             }
         }
 
-        // Right Zone: Car Switcher Arrows (< >) + PVP + CAREER + RACE NOW
+        // Right Zone: Car Switcher Arrows (< >) + MAP + PVP + CAREER + RACE NOW
         Row(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(start = 290.dp, bottom = 70.dp)
+                .padding(start = leftColWidth + 12.dp, bottom = if (compactHeight) 56.dp else 70.dp)
                 .fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -586,8 +596,11 @@ private fun LandscapeGarageLayout(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .padding(start = leftColWidth + 12.dp)
+                .widthIn(max = 476.dp)
+                .fillMaxWidth()
                 .navigationBarsPadding(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             StreetCtaButton(
                 label = "MAP",
@@ -596,7 +609,7 @@ private fun LandscapeGarageLayout(
                 textColor = CarbonVoid,
                 onClick = onOpenWorldMap,
                 tag = "garage_world_map_button",
-                modifier = Modifier.width(106.dp),
+                modifier = Modifier.weight(0.95f),
             )
             StreetCtaButton(
                 label = "PVP",
@@ -605,7 +618,7 @@ private fun LandscapeGarageLayout(
                 textColor = CarbonVoid,
                 onClick = { onSelectSubScreen(GarageSubScreen.PVP_VS) },
                 tag = "cta_pvp",
-                modifier = Modifier.width(104.dp),
+                modifier = Modifier.weight(0.9f),
             )
             StreetCtaButton(
                 label = "CAREER",
@@ -614,7 +627,7 @@ private fun LandscapeGarageLayout(
                 textColor = Color.White,
                 onClick = { onSelectSubScreen(GarageSubScreen.CAREER) },
                 tag = "cta_career",
-                modifier = Modifier.width(120.dp),
+                modifier = Modifier.weight(1.1f),
             )
             StreetCtaButton(
                 label = "RACE",
@@ -623,7 +636,7 @@ private fun LandscapeGarageLayout(
                 textColor = Color.White,
                 onClick = onStartRace,
                 tag = "start_race_button",
-                modifier = Modifier.width(122.dp),
+                modifier = Modifier.weight(1.1f),
             )
         }
     }
@@ -1176,15 +1189,17 @@ private fun StreetCtaButton(
             contentAlignment = Alignment.Center,
         ) {
             Row(
+                modifier = Modifier.padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = textColor, modifier = Modifier.size(17.dp))
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, fontWeight = FontWeight.ExtraBold),
                     color = textColor,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1199,7 +1214,7 @@ private fun TurntableArrowButton(
 ) {
     Surface(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .testTag(tag),

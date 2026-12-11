@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -341,46 +342,99 @@ fun UpgradeTuningPanel(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                UpgradeCard(
-                    title = "ENGINE",
-                    subtitle = "+8.5 km/h",
-                    level = u.engineLevel,
-                    coins = uiState.coins,
-                    accent = RacingCrimson,
-                    onClick = { onUpgradePart("ENGINE") },
-                    modifier = Modifier.weight(1f),
-                )
-                UpgradeCard(
-                    title = "TURBO",
-                    subtitle = "+ACCEL",
-                    level = u.turboLevel,
-                    coins = uiState.coins,
-                    accent = SolarAmber,
-                    onClick = { onUpgradePart("TURBO") },
-                    modifier = Modifier.weight(1f),
-                )
-                UpgradeCard(
-                    title = "TIRES",
-                    subtitle = "+GRIP",
-                    level = u.tiresLevel,
-                    coins = uiState.coins,
-                    accent = TelemetryCyan,
-                    onClick = { onUpgradePart("TIRES") },
-                    modifier = Modifier.weight(1f),
-                )
-                UpgradeCard(
-                    title = "NITRO",
-                    subtitle = "+JET",
-                    level = u.nitroLevel,
-                    coins = uiState.coins,
-                    accent = NitroEmerald,
-                    onClick = { onUpgradePart("NITRO") },
-                    modifier = Modifier.weight(1f),
-                )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth < 330.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            UpgradeCard(
+                                title = "ENGINE",
+                                subtitle = "+8.5 km/h",
+                                level = u.engineLevel,
+                                coins = uiState.coins,
+                                accent = RacingCrimson,
+                                onClick = { onUpgradePart("ENGINE") },
+                                modifier = Modifier.weight(1f),
+                            )
+                            UpgradeCard(
+                                title = "TURBO",
+                                subtitle = "+ACCEL",
+                                level = u.turboLevel,
+                                coins = uiState.coins,
+                                accent = SolarAmber,
+                                onClick = { onUpgradePart("TURBO") },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            UpgradeCard(
+                                title = "TIRES",
+                                subtitle = "+GRIP",
+                                level = u.tiresLevel,
+                                coins = uiState.coins,
+                                accent = TelemetryCyan,
+                                onClick = { onUpgradePart("TIRES") },
+                                modifier = Modifier.weight(1f),
+                            )
+                            UpgradeCard(
+                                title = "NITRO",
+                                subtitle = "+JET",
+                                level = u.nitroLevel,
+                                coins = uiState.coins,
+                                accent = NitroEmerald,
+                                onClick = { onUpgradePart("NITRO") },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        UpgradeCard(
+                            title = "ENGINE",
+                            subtitle = "+8.5 km/h",
+                            level = u.engineLevel,
+                            coins = uiState.coins,
+                            accent = RacingCrimson,
+                            onClick = { onUpgradePart("ENGINE") },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UpgradeCard(
+                            title = "TURBO",
+                            subtitle = "+ACCEL",
+                            level = u.turboLevel,
+                            coins = uiState.coins,
+                            accent = SolarAmber,
+                            onClick = { onUpgradePart("TURBO") },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UpgradeCard(
+                            title = "TIRES",
+                            subtitle = "+GRIP",
+                            level = u.tiresLevel,
+                            coins = uiState.coins,
+                            accent = TelemetryCyan,
+                            onClick = { onUpgradePart("TIRES") },
+                            modifier = Modifier.weight(1f),
+                        )
+                        UpgradeCard(
+                            title = "NITRO",
+                            subtitle = "+JET",
+                            level = u.nitroLevel,
+                            coins = uiState.coins,
+                            accent = NitroEmerald,
+                            onClick = { onUpgradePart("NITRO") },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
     }
@@ -462,7 +516,7 @@ fun CareerCityOverlay(
         CareerEvent.ALL.filter { it.league == selectedLeague }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -473,7 +527,7 @@ fun CareerCityOverlay(
                     ),
                 ),
             )
-            .padding(top = 68.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
+            .padding(top = 60.dp, start = 14.dp, end = 14.dp, bottom = 12.dp),
     ) {
         Column(
             modifier = Modifier
