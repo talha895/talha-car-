@@ -146,6 +146,7 @@ class CarPhysicsEngine(
     private var recentAlert: String? = null
     private var wasOnShortcut = false
     private var wasOnConnector = false
+    private var wasOnExpressway = false
     private var lastZone: WorldZone = WorldZone.CITY
 
     val bombs: MutableList<TrackBombState> = track.bombSpawns.map { TrackBombState(it) }.toMutableList()
@@ -231,6 +232,7 @@ class CarPhysicsEngine(
         isOnShortcut = false
         wasOnShortcut = false
         wasOnConnector = false
+        wasOnExpressway = false
         currentZone = startSample.zone
         lastZone = startSample.zone
         shakeIntensity = 0f
@@ -240,7 +242,6 @@ class CarPhysicsEngine(
         recentAlert = null
         pendingExplosions.clear()
         pendingSparks.clear()
-        for (b in bombs) b.respawnTimer = 0f
 
         trackHintIdx = startSample.index
         lastTrackDist = startSample.distance
@@ -376,6 +377,7 @@ class CarPhysicsEngine(
         isOnShortcut = false
         wasOnShortcut = false
         wasOnConnector = false
+        wasOnExpressway = false
         wallHitCooldown = 0.5f
         carHitCooldown = 0.5f
         showAlert("CAR REPAIRED 100%", 1.6f)
@@ -400,6 +402,7 @@ class CarPhysicsEngine(
         isOnShortcut = false
         wasOnShortcut = false
         wasOnConnector = false
+        wasOnExpressway = false
         isWrongWay = false
         if (isExploded) {
             carHealth = 100
@@ -446,12 +449,6 @@ class CarPhysicsEngine(
             if (alertTimer <= 0f) recentAlert = null
         }
 
-        for (bomb in bombs) {
-            if (bomb.respawnTimer > 0f) {
-                bomb.respawnTimer = (bomb.respawnTimer - dt).coerceAtLeast(0f)
-            }
-        }
-
         val canDrive = countdownTimer <= 0.0f && !raceFinished && !isExploded
         val subSteps = 2
         val subDt = dt / subSteps
@@ -463,7 +460,6 @@ class CarPhysicsEngine(
                 stepTrafficVehicles(subDt)
                 if (!isExploded) {
                     resolveCarCollisions()
-                    checkBombCollisions()
                 }
             } else {
                 // Even during countdown, allow ambient city/highway traffic to roll smoothly
@@ -610,15 +606,21 @@ class CarPhysicsEngine(
         val mainProjPre = track.projectPoint(posX, posZ, trackHintIdx)
         val scProjPre = track.projectShortcut(posX, posZ)
         val connProjPre = track.projectConnector(posX, posZ)
+        val expProjPre = track.projectExpressway(posX, posZ)
         val preOnShortcut = scProjPre.distanceSquared < (track.shortcutBarrierOffset + 1.2f) * (track.shortcutBarrierOffset + 1.2f) &&
             scProjPre.sample.t in 0.06f..0.94f
         val preOnConnector = !preOnShortcut &&
             connProjPre.distanceSquared < (track.connectorBarrierOffset + 1.2f) * (track.connectorBarrierOffset + 1.2f) &&
             connProjPre.sample.t in 0.06f..0.94f
+        val preOnExpressway = !preOnShortcut && !preOnConnector &&
+            expProjPre.distanceSquared < (track.expresswayBarrierOffset + 1.2f) * (track.expresswayBarrierOffset + 1.2f) &&
+            expProjPre.sample.t in 0.025f..0.975f &&
+            (expProjPre.sample.t in 0.06f..0.94f || abs(mainProjPre.lateralOffset) > mainProjPre.sample.halfWidth * 0.85f)
 
         val offRoad = when {
             preOnShortcut -> abs(scProjPre.lateralOffset) > track.shortcutHalfWidth + 0.6f
             preOnConnector -> abs(connProjPre.lateralOffset) > track.connectorHalfWidth + 0.6f
+            preOnExpressway -> abs(expProjPre.lateralOffset) > track.expresswayHalfWidth + 0.6f
             else -> abs(mainProjPre.lateralOffset) > mainProjPre.sample.halfWidth + 0.6f
         }
 
@@ -660,24 +662,32 @@ class CarPhysicsEngine(
         posX += velX * dt
         posZ += velZ * dt
 
-        // Road, Shortcut & Cross-Highway Connector Corridor Projection
+        // Road, Shortcut, Cross-Highway Connector & Northern Expressway Projection
         val mainProj = track.projectPoint(posX, posZ, mainProjPre.sample.index)
         val scProj = track.projectShortcut(posX, posZ)
         val connProj = track.projectConnector(posX, posZ)
+        val expProj = track.projectExpressway(posX, posZ)
         val onShortcutNow = scProj.distanceSquared < (track.shortcutBarrierOffset + 1.2f) * (track.shortcutBarrierOffset + 1.2f) &&
             scProj.sample.t in 0.06f..0.94f
         val onConnectorNow = !onShortcutNow &&
             connProj.distanceSquared < (track.connectorBarrierOffset + 1.2f) * (track.connectorBarrierOffset + 1.2f) &&
             connProj.sample.t in 0.06f..0.94f
+        val onExpresswayNow = !onShortcutNow && !onConnectorNow &&
+            expProj.distanceSquared < (track.expresswayBarrierOffset + 1.2f) * (track.expresswayBarrierOffset + 1.2f) &&
+            expProj.sample.t in 0.025f..0.975f &&
+            (expProj.sample.t in 0.06f..0.94f || abs(mainProj.lateralOffset) > mainProj.sample.halfWidth * 0.85f)
 
-        isOnShortcut = onShortcutNow || onConnectorNow
+        isOnShortcut = onShortcutNow || onConnectorNow || onExpresswayNow
         if (onShortcutNow && !wasOnShortcut) {
             showAlert("EXPRESS SHORTCUT!", 1.5f)
         } else if (onConnectorNow && !wasOnConnector) {
             showAlert("HIGHWAY CONNECTOR!", 1.5f)
+        } else if (onExpresswayNow && !wasOnExpressway) {
+            showAlert("NORTHERN EXPRESSWAY!", 1.5f)
         }
         wasOnShortcut = onShortcutNow
         wasOnConnector = onConnectorNow
+        wasOnExpressway = onExpresswayNow
 
         trackHintIdx = mainProj.sample.index
         var groundY: Float
@@ -703,6 +713,18 @@ class CarPhysicsEngine(
                 if (abs(connProj.lateralOffset) > maxConnLat) {
                     val sign = if (connProj.lateralOffset > 0f) 1f else -1f
                     val clamped = activeSample.position + activeSample.right * (sign * maxConnLat)
+                    posX = clamped.x
+                    posZ = clamped.z
+                    handleBarrierImpact(activeSample.right, sign)
+                }
+            }
+            onExpresswayNow -> {
+                activeSample = track.interpolateAlongProjection(posX, posZ, expProj, track.expresswaySamples, closed = false)
+                groundY = activeSample.position.y
+                val maxExpLat = track.expresswayBarrierOffset - playerSpec.width * 0.52f
+                if (abs(expProj.lateralOffset) > maxExpLat) {
+                    val sign = if (expProj.lateralOffset > 0f) 1f else -1f
+                    val clamped = activeSample.position + activeSample.right * (sign * maxExpLat)
                     posX = clamped.x
                     posZ = clamped.z
                     handleBarrierImpact(activeSample.right, sign)
@@ -789,6 +811,8 @@ class CarPhysicsEngine(
             onShortcutNow -> track.shortcutEntryDist + scProj.sample.t * (track.shortcutExitDist - track.shortcutEntryDist)
             onConnectorNow -> track.samples[track.connectorEntryMainIdx].distance +
                 connProj.sample.t * (track.samples[track.connectorExitMainIdx].distance - track.samples[track.connectorEntryMainIdx].distance)
+            onExpresswayNow -> track.samples[track.expresswayEntryMainIdx].distance +
+                expProj.sample.t * (track.samples[track.expresswayExitMainIdx].distance - track.samples[track.expresswayEntryMainIdx].distance)
             else -> mainProj.sample.distance
         }
 
@@ -828,7 +852,7 @@ class CarPhysicsEngine(
             val alongCp = dxCp * cp.fwdX + dzCp * cp.fwdZ
             val latCp = abs(dxCp * cp.rightX + dzCp * cp.rightZ)
             val passedGate = (alongCp in -2.5f..8.0f && latCp <= cp.halfWidth + 2.5f && abs(posY - cp.y) < 5.0f) ||
-                (!onShortcutNow && !onConnectorNow && mainProj.sample.distance >= cp.distance && abs(mainProj.sample.distance - cp.distance) < 42f)
+                (!onShortcutNow && !onConnectorNow && !onExpresswayNow && mainProj.sample.distance >= cp.distance && abs(mainProj.sample.distance - cp.distance) < 42f)
             if (passedGate) {
                 nextCheckpointIdx++
                 if (nextCheckpointIdx >= checkpoints.size) {
@@ -881,25 +905,6 @@ class CarPhysicsEngine(
                 wallHitCooldown = 0.45f
                 shakeIntensity = max(shakeIntensity, (impactSpeed / 36f).coerceIn(0.08f, 0.36f))
                 pendingSparks.add(Vec3(posX + rightVec.x * sign * 0.9f, posY + 0.55f, posZ + rightVec.z * sign * 0.9f))
-            }
-        }
-    }
-
-    private fun checkBombCollisions() {
-        for (bomb in bombs) {
-            if (bomb.respawnTimer > 0f) continue
-            val dx = posX - bomb.spawn.x
-            val dz = posZ - bomb.spawn.z
-            val dy = abs(posY - bomb.spawn.y)
-            if (dx * dx + dz * dz < 2.35f * 2.35f && dy < 1.8f) {
-                bomb.respawnTimer = 14f
-                velY = max(velY, 6.8f)
-                velX *= 0.58f
-                velZ *= 0.58f
-                shakeIntensity = 1.05f
-                pendingExplosions.add(Vec3(bomb.spawn.x, bomb.spawn.y + 0.5f, bomb.spawn.z))
-                applyDamage(20, "BOMB BLAST -20%!")
-                break
             }
         }
     }

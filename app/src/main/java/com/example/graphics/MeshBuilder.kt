@@ -881,6 +881,12 @@ object MeshBuilder {
     fun buildConnectorRoadData(track: TrackSpline): FloatArray =
         buildOpenBranchRoadData(track.connectorSamples, zoneKind = 1f, vOffset = 120f)
 
+    fun buildExpresswayRoadMesh(track: TrackSpline): RoadMesh =
+        RoadMesh(buildExpresswayRoadData(track))
+
+    fun buildExpresswayRoadData(track: TrackSpline): FloatArray =
+        buildOpenBranchRoadData(track.expresswaySamples, zoneKind = 1f, vOffset = 180f)
+
     private fun buildOpenBranchRoadData(
         samples: List<com.example.game.TrackSample>,
         zoneKind: Float,
@@ -1126,7 +1132,7 @@ object MeshBuilder {
         val samples = track.samples
         val count = samples.size
         // Pre-pack primitive road coordinates for fast zero-allocation clearance checks
-        val roadPtsCount = count + track.shortcutSamples.size + track.connectorSamples.size
+        val roadPtsCount = count + track.shortcutSamples.size + track.connectorSamples.size + track.expresswaySamples.size
         val roadX = FloatArray(roadPtsCount)
         val roadZ = FloatArray(roadPtsCount)
         val roadClr = FloatArray(roadPtsCount)
@@ -1148,6 +1154,12 @@ object MeshBuilder {
             roadX[rp] = s.position.x
             roadZ[rp] = s.position.z
             roadClr[rp] = track.connectorBarrierOffset
+            rp++
+        }
+        for (s in track.expresswaySamples) {
+            roadX[rp] = s.position.x
+            roadZ[rp] = s.position.z
+            roadClr[rp] = track.expresswayBarrierOffset
             rp++
         }
         fun isClearOfAllRoads(px: Float, pz: Float, extraMargin: Float): Boolean {
@@ -1462,9 +1474,10 @@ object MeshBuilder {
             }
         }
 
-        // 2B. Shortcut & Elevated Grand East-West Highway Viaduct
+        // 2B. Shortcut, Elevated Grand East-West Highway Viaduct & Northern Expressway
         addBranchSideGeometry(acc, track.shortcutSamples, track.shortcutHalfWidth, track.shortcutBarrierOffset, isCyan = true, addBridgePiers = false)
         addBranchSideGeometry(acc, track.connectorSamples, track.connectorHalfWidth, track.connectorBarrierOffset, isCyan = false, addBridgePiers = true)
+        addBranchSideGeometry(acc, track.expresswaySamples, track.expresswayHalfWidth, track.expresswayBarrierOffset, isCyan = true, addBridgePiers = true)
 
         // 2C. 3D High-Launch Jump Ramps
         for (ramp in track.jumpRamps) {

@@ -118,6 +118,9 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     val connectorHalfWidth = 6.8f
     val connectorBarrierOffset = 8.8f
 
+    val expresswayHalfWidth = 6.8f
+    val expresswayBarrierOffset = 8.8f
+
     private val controlPoints = listOf(
         Vec3(0f, 0.0f, 0f),          // 0: Main City Start/Finish (exact straight x=0!)
         Vec3(0f, 0.0f, -55f),        // 1: Main City Central Boulevard (exact straight x=0!)
@@ -163,16 +166,20 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     val samples: List<TrackSample>
     val shortcutSamples: List<TrackSample>
     val connectorSamples: List<TrackSample>
+    val expresswaySamples: List<TrackSample>
 
     val shortcutEntryMainIdx: Int = 26
     val shortcutExitMainIdx: Int = 288
     val connectorEntryMainIdx: Int = 392
     val connectorExitMainIdx: Int = 540
+    val expresswayEntryMainIdx: Int = 54
+    val expresswayExitMainIdx: Int = 208
 
     val shortcutEntryDist: Float
     val shortcutExitDist: Float
     val shortcutTotalLength: Float
     val connectorTotalLength: Float
+    val expresswayTotalLength: Float
 
     val totalLength: Float
     val minX: Float
@@ -183,6 +190,7 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     val miniMapSegments: List<MiniMapSegment>
     val shortcutMiniMapPoints: List<Pair<Float, Float>>
     val connectorMiniMapPoints: List<Pair<Float, Float>>
+    val expresswayMiniMapPoints: List<Pair<Float, Float>>
     val regionAnchors: List<IslandRegionAnchor>
     val worldPois: List<WorldPoi>
     val jumpRamps: List<JumpRamp>
@@ -298,6 +306,24 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         connectorTotalLength = connBuilt.lastOrNull()?.distance?.coerceAtLeast(1f) ?: 1f
         connectorSamples = connBuilt.map { it.copy(t = it.distance / connectorTotalLength) }
 
+        // 3) Northern Forest -> Desert Express Skyway (Forest Entry idx 54 -> Desert Canyon idx 208)
+        val eEntry = samples[expresswayEntryMainIdx]
+        val eExit = samples[expresswayExitMainIdx]
+        val expControls = listOf(
+            eEntry.position - eEntry.forward * 14f + eEntry.right * 2.5f,
+            eEntry.position + eEntry.right * 4.5f,
+            Vec3(-145f, 3.2f, -236f),
+            Vec3(-75f, 5.4f, -282f),
+            Vec3(95f, 7.6f, -305f),
+            Vec3(265f, 6.8f, -315f),
+            Vec3(415f, 5.0f, -355f),
+            eExit.position + eExit.right * 4.5f,
+            eExit.position + eExit.forward * 16f,
+        )
+        val expBuilt = buildBranchSamples(expControls, segSteps = 16, halfWidth = expresswayHalfWidth)
+        expresswayTotalLength = expBuilt.lastOrNull()?.distance?.coerceAtLeast(1f) ?: 1f
+        expresswaySamples = expBuilt.map { it.copy(t = it.distance / expresswayTotalLength) }
+
         val mapPts = mutableListOf<Pair<Float, Float>>()
         for (i in samples.indices step 3) {
             mapPts.add(normalizeToMap(samples[i].position.x, samples[i].position.z))
@@ -333,6 +359,12 @@ class TrackSpline(samplesPerSegment: Int = 16) {
             connMapPts.add(normalizeToMap(connectorSamples[i].position.x, connectorSamples[i].position.z))
         }
         connectorMiniMapPoints = connMapPts
+
+        val expMapPts = mutableListOf<Pair<Float, Float>>()
+        for (i in expresswaySamples.indices step 3) {
+            expMapPts.add(normalizeToMap(expresswaySamples[i].position.x, expresswaySamples[i].position.z))
+        }
+        expresswayMiniMapPoints = expMapPts
 
         // Region Anchors & Points of Interest matching every zone on the Island Map
         val anchorIndices = listOf(
@@ -377,6 +409,7 @@ class TrackSpline(samplesPerSegment: Int = 16) {
             Triple("poi_shop", "Downtown Mall Shop", PoiType.SHOP) to (WorldZone.CITY to 24),
             Triple("poi_hospital", "Central Hospital", PoiType.HOSPITAL) to (WorldZone.CITY to 602),
             Triple("poi_park", "Emerald City Park", PoiType.PARK) to (WorldZone.FOREST_AREA to 62),
+            Triple("race_expressway", "Northern Expressway", PoiType.RACE_POINT) to (WorldZone.FOREST_AREA to 54),
         )
         worldPois = poiSpecs.map { (meta, loc) ->
             val s = samples[loc.second % samples.size]
@@ -404,6 +437,7 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         val rampBridgePos = rampBridge.position + rampBridge.right * 3.0f
         val rampHighway = samples[576]
         val rampHighwayPos = rampHighway.position - rampHighway.right * 4.4f
+        val rampExpressway = expresswaySamples[expresswaySamples.size / 2]
 
         jumpRamps = listOf(
             makeRamp(rampMain1Pos, rampMain1, width = 5.2f, length = 11.5f, height = 2.45f, launchBoost = 1.40f),
@@ -412,37 +446,11 @@ class TrackSpline(samplesPerSegment: Int = 16) {
             makeRamp(rampAirportPos, rampAirport, width = 6.4f, length = 13.0f, height = 2.95f, launchBoost = 1.50f),
             makeRamp(rampBridgePos, rampBridge, width = 5.6f, length = 11.5f, height = 2.50f, launchBoost = 1.42f),
             makeRamp(rampHighwayPos, rampHighway, width = 6.0f, length = 12.5f, height = 2.75f, launchBoost = 1.45f),
+            makeRamp(rampExpressway.position, rampExpressway, width = 6.0f, length = 12.0f, height = 2.75f, launchBoost = 1.46f),
         )
 
-        // Hazard Bombs placed cleanly (bombs[0] at samples[19] offset 0f for straight-drive test!)
-        val bombConfigs = listOf(
-            19 to 0.0f,
-            68 to -2.2f,
-            116 to 2.2f,
-            152 to -2.4f,
-            196 to 2.6f,
-            242 to -3.0f,
-            274 to 2.4f,
-            326 to -2.0f,
-            372 to 3.4f,
-            404 to -2.6f,
-            442 to 2.2f,
-            472 to -2.4f,
-            504 to 2.0f,
-            548 to -2.8f,
-            584 to -4.0f,
-            612 to 1.8f,
-        )
-        val builtBombs = mutableListOf<BombSpawn>()
-        for ((idx, lat) in bombConfigs) {
-            val s = samples[idx % samples.size]
-            val p = s.position + s.right * lat
-            builtBombs.add(BombSpawn(p.x, p.y, p.z))
-        }
-        val scBombSample = shortcutSamples[(shortcutSamples.size * 3) / 4]
-        val scBombPos = scBombSample.position + scBombSample.right * 1.4f
-        builtBombs.add(BombSpawn(scBombPos.x, scBombPos.y, scBombPos.z))
-        bombSpawns = builtBombs
+        // All hazard bombs removed per user request for clean open-world street racing
+        bombSpawns = emptyList()
 
         // Animated 3D Waterfalls (Snowy Mountains Cliff -> Forest Basin, plus Lake View Highland Cascade)
         val wfSample1 = samples[126]
@@ -586,6 +594,8 @@ class TrackSpline(samplesPerSegment: Int = 16) {
         if (side < 0f && sampleIdx in (shortcutExitMainIdx - 4)..(shortcutExitMainIdx + 3)) return true
         if (side > 0f && sampleIdx in (connectorEntryMainIdx - 3)..(connectorEntryMainIdx + 3)) return true
         if (side > 0f && sampleIdx in (connectorExitMainIdx - 3)..(connectorExitMainIdx + 3)) return true
+        if (side > 0f && sampleIdx in (expresswayEntryMainIdx - 2)..(expresswayEntryMainIdx + 5)) return true
+        if (side > 0f && sampleIdx in (expresswayExitMainIdx - 4)..(expresswayExitMainIdx + 3)) return true
         return false
     }
 
@@ -749,6 +759,8 @@ class TrackSpline(samplesPerSegment: Int = 16) {
     fun projectShortcut(x: Float, z: Float): TrackProjection = projectBranch(x, z, shortcutSamples)
 
     fun projectConnector(x: Float, z: Float): TrackProjection = projectBranch(x, z, connectorSamples)
+
+    fun projectExpressway(x: Float, z: Float): TrackProjection = projectBranch(x, z, expresswaySamples)
 
     fun interpolateAlongProjection(
         x: Float,

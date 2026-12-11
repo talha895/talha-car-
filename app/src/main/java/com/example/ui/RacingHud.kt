@@ -117,6 +117,7 @@ fun RacingHud(
     miniMapSegments: List<MiniMapSegment>,
     shortcutMapPoints: List<Pair<Float, Float>>,
     connectorMapPoints: List<Pair<Float, Float>>,
+    expresswayMapPoints: List<Pair<Float, Float>> = emptyList(),
     onOpenWorldMap: () -> Unit,
     onSteerLeftChanged: (Boolean) -> Unit,
     onSteerRightChanged: (Boolean) -> Unit,
@@ -241,6 +242,7 @@ fun RacingHud(
                     miniMapSegments = miniMapSegments,
                     shortcutPoints = shortcutMapPoints,
                     connectorPoints = connectorMapPoints,
+                    expresswayPoints = expresswayMapPoints,
                     playerX = telemetry.playerNormX,
                     playerZ = telemetry.playerNormZ,
                     playerHeadingRad = telemetry.playerHeadingRad,
@@ -947,6 +949,7 @@ private fun TrackMiniMap(
     miniMapSegments: List<MiniMapSegment>,
     shortcutPoints: List<Pair<Float, Float>>,
     connectorPoints: List<Pair<Float, Float>>,
+    expresswayPoints: List<Pair<Float, Float>> = emptyList(),
     playerX: Float,
     playerZ: Float,
     playerHeadingRad: Float,
@@ -1028,7 +1031,7 @@ private fun TrackMiniMap(
                 }
 
                 // Cross-Island Express Branches (Orange)
-                listOf(shortcutPoints, connectorPoints).forEach { branch ->
+                listOf(shortcutPoints, connectorPoints, expresswayPoints).forEach { branch ->
                     if (branch.size >= 2) {
                         val bPath = Path()
                         branch.forEachIndexed { idx, (nx, nz) ->

@@ -86,18 +86,22 @@ class CarPhysicsTest {
     }
 
     @Test
-    fun trackIncludesShortcutRampsAndBombs() {
+    fun trackIncludesShortcutExpresswayRampsAndNoBombs() {
         val track = TrackSpline()
         assertTrue("Shortcut should have valid samples", track.shortcutSamples.size > 20)
         assertTrue("Shortcut mini-map points should be populated", track.shortcutMiniMapPoints.size > 5)
-        assertTrue("Track should have jump ramps", track.jumpRamps.size >= 3)
-        assertTrue("Track should have hazard bombs", track.bombSpawns.size >= 10)
+        assertTrue("Northern Expressway should have valid samples", track.expresswaySamples.size > 20)
+        assertTrue("Northern Expressway mini-map points should be populated", track.expresswayMiniMapPoints.size > 5)
+        assertTrue("Track should have jump ramps", track.jumpRamps.size >= 4)
+        assertTrue("All hazard bombs must be removed", track.bombSpawns.isEmpty())
         assertTrue("Main barrier should open at shortcut entry", track.isMainBarrierOpenAt(track.shortcutEntryMainIdx, 1f))
         assertTrue("Main barrier should open at shortcut exit", track.isMainBarrierOpenAt(track.shortcutExitMainIdx, -1f))
+        assertTrue("Main barrier should open at expressway entry", track.isMainBarrierOpenAt(track.expresswayEntryMainIdx, 1f))
+        assertTrue("Main barrier should open at expressway exit", track.isMainBarrierOpenAt(track.expresswayExitMainIdx, 1f))
     }
 
     @Test
-    fun hittingBomb_dealsExactTwentyPercentDamage() {
+    fun noBombsSpawnAndExpresswayIsDrivable() {
         val track = TrackSpline()
         val physics = CarPhysicsEngine(track)
         physics.resetSession(
@@ -106,19 +110,36 @@ class CarPhysicsTest {
             mode = RaceMode.FREE_DRIVE,
             savedBestLapMs = null,
         )
+        assertTrue("Physics engine should have zero bombs", physics.bombs.isEmpty())
 
+        // Drive straight down the main avenue straightaway (~1.9s) with zero bomb damage
         var latest = physics.update(0.016f, ControlInputs(throttle = 1f))
-        var hitBomb = false
-        for (i in 0 until 240) {
+        repeat(120) {
             latest = physics.update(0.016f, ControlInputs(throttle = 1f))
-            if (physics.bombs.any { it.respawnTimer > 0f }) {
-                hitBomb = true
+        }
+        assertEquals("Driving down main avenue must keep 100% health with bombs removed (alert=${latest.recentAlert})", 100, latest.carHealth)
+
+        // Teleport near Northern Expressway entry and steer onto it
+        physics.teleportToSample(track.expresswayEntryMainIdx, laneOffset = 4.0f)
+        var enteredExpressway = false
+        for (i in 0 until 180) {
+            val expProj = track.projectExpressway(physics.posX, physics.posZ)
+            val targetIdx = (expProj.sample.index + 6).coerceAtMost(track.expresswaySamples.lastIndex)
+            val targetPos = track.expresswaySamples[targetIdx].position
+            val dx = targetPos.x - physics.posX
+            val dz = targetPos.z - physics.posZ
+            val len = kotlin.math.hypot(dx, dz).coerceAtLeast(0.01f)
+            val fwdX = kotlin.math.sin(physics.headingRad)
+            val fwdZ = kotlin.math.cos(physics.headingRad)
+            val cross = fwdX * (dz / len) - fwdZ * (dx / len)
+            val steerCmd = (cross * 2.8f).coerceIn(-1f, 1f)
+            latest = physics.update(0.016f, ControlInputs(throttle = 1f, steer = steerCmd))
+            if (latest.isOnShortcut) {
+                enteredExpressway = true
                 break
             }
         }
-        assertTrue("Driving straight down the main avenue should hit the center bomb", hitBomb)
-        assertEquals("Bomb hit must deal exact 20% damage out of 100%", 80, latest.carHealth)
-        assertTrue("Bomb blast should launch car upward", physics.velY > 0f || latest.isAirborne)
+        assertTrue("Car should smoothly drive onto the Northern Expressway", enteredExpressway)
     }
 
     @Test

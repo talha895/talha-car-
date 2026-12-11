@@ -102,6 +102,7 @@ fun WorldMapOverlay(
     miniMapSegments: List<MiniMapSegment>,
     shortcutPoints: List<Pair<Float, Float>>,
     connectorPoints: List<Pair<Float, Float>>,
+    expresswayPoints: List<Pair<Float, Float>> = emptyList(),
     regionAnchors: List<IslandRegionAnchor>,
     worldPois: List<WorldPoi>,
     telemetry: TelemetryState,
@@ -214,6 +215,7 @@ fun WorldMapOverlay(
                         segments = miniMapSegments,
                         shortcutPoints = shortcutPoints,
                         connectorPoints = connectorPoints,
+                        expresswayPoints = expresswayPoints,
                         toScreen = ::toScreen,
                         mapSpan = mapSpan,
                     )
@@ -631,6 +633,7 @@ private fun DrawScope.drawIslandRoads(
     segments: List<MiniMapSegment>,
     shortcutPoints: List<Pair<Float, Float>>,
     connectorPoints: List<Pair<Float, Float>>,
+    expresswayPoints: List<Pair<Float, Float>> = emptyList(),
     toScreen: (Float, Float) -> Offset,
     mapSpan: Float,
 ) {
@@ -656,8 +659,8 @@ private fun DrawScope.drawIslandRoads(
         )
     }
 
-    // Cross-island branches (Park-Lake Express + South-City Grand Highway)
-    listOf(shortcutPoints, connectorPoints).forEach { branchPts ->
+    // Cross-island branches (Park-Lake Express, South-City Grand Highway & Northern Expressway)
+    listOf(shortcutPoints, connectorPoints, expresswayPoints).forEach { branchPts ->
         if (branchPts.size >= 2) {
             val bp = pathFrom(branchPts)
             drawPath(bp, color = Color(0xFF0F172A), style = Stroke(width = roadW + 2.dp.toPx(), cap = StrokeCap.Round))

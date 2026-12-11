@@ -355,6 +355,7 @@ private fun GameSessionContent(
                     miniMapSegments = viewModel.track.miniMapSegments,
                     shortcutMapPoints = viewModel.track.shortcutMiniMapPoints,
                     connectorMapPoints = viewModel.track.connectorMiniMapPoints,
+                    expresswayMapPoints = viewModel.track.expresswayMiniMapPoints,
                     onOpenWorldMap = {
                         viewModel.setPaused(true)
                         showWorldMap = true
@@ -384,6 +385,7 @@ private fun GameSessionContent(
                 miniMapSegments = viewModel.track.miniMapSegments,
                 shortcutPoints = viewModel.track.shortcutMiniMapPoints,
                 connectorPoints = viewModel.track.connectorMiniMapPoints,
+                expresswayPoints = viewModel.track.expresswayMiniMapPoints,
                 regionAnchors = viewModel.track.regionAnchors,
                 worldPois = viewModel.track.worldPois,
                 telemetry = telemetry,

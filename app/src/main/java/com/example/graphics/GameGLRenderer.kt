@@ -82,8 +82,8 @@ class GameGLRenderer(
     private var roadMesh: RoadMesh? = null
     private var shortcutRoadMesh: RoadMesh? = null
     private var connectorRoadMesh: RoadMesh? = null
+    private var expresswayRoadMesh: RoadMesh? = null
     private var waterMesh: WaterMesh? = null
-    private var bombMesh: SurfaceMesh? = null
     private var propsMesh: SurfaceMesh? = null
     private lateinit var showroomFloorMesh: SurfaceMesh
     private var skyMesh: SkyMesh? = null
@@ -96,6 +96,7 @@ class GameGLRenderer(
     @Volatile private var cpuRoadData: FloatArray? = null
     @Volatile private var cpuShortcutData: FloatArray? = null
     @Volatile private var cpuConnectorData: FloatArray? = null
+    @Volatile private var cpuExpresswayData: FloatArray? = null
     @Volatile private var cpuWaterData: FloatArray? = null
     @Volatile private var cpuPropsData: Pair<WeatherEnvironment, FloatArray>? = null
     private val cpuCarData = java.util.concurrent.ConcurrentHashMap<CarClassId, FloatArray>()
@@ -204,8 +205,8 @@ class GameGLRenderer(
         roadMesh = null
         shortcutRoadMesh = null
         connectorRoadMesh = null
+        expresswayRoadMesh = null
         waterMesh = null
-        bombMesh = null
         propsMesh = null
         skyMesh = null
         builtEnvForProps = null
@@ -243,6 +244,7 @@ class GameGLRenderer(
                     if (cpuRoadData == null) cpuRoadData = MeshBuilder.buildTrackRoadData(track)
                     if (cpuShortcutData == null) cpuShortcutData = MeshBuilder.buildShortcutRoadData(track)
                     if (cpuConnectorData == null) cpuConnectorData = MeshBuilder.buildConnectorRoadData(track)
+                    if (cpuExpresswayData == null) cpuExpresswayData = MeshBuilder.buildExpresswayRoadData(track)
                     if (cpuWaterData == null) cpuWaterData = MeshBuilder.buildWaterData(track)
                     if (cpuPropsData?.first != env) {
                         cpuPropsData = env to MeshBuilder.buildTrackPropsData(track, env.terrainGrass)
@@ -299,12 +301,14 @@ class GameGLRenderer(
                 if (connectorRoadMesh == null) {
                     connectorRoadMesh = cpuConnectorData?.let { RoadMesh(it) } ?: MeshBuilder.buildConnectorRoadMesh(track)
                 }
+                if (expresswayRoadMesh == null) {
+                    expresswayRoadMesh = cpuExpresswayData?.let { RoadMesh(it) } ?: MeshBuilder.buildExpresswayRoadMesh(track)
+                }
             }
             7 -> {
                 if (waterMesh == null) {
                     waterMesh = cpuWaterData?.let { WaterMesh(it) } ?: MeshBuilder.buildWaterMesh(track)
                 }
-                if (bombMesh == null) bombMesh = MeshBuilder.buildBombMesh()
             }
             8 -> {
                 if (checkpointGateMesh == null) checkpointGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = false)
@@ -347,10 +351,12 @@ class GameGLRenderer(
         if (connectorRoadMesh == null) {
             connectorRoadMesh = cpuConnectorData?.let { RoadMesh(it) } ?: MeshBuilder.buildConnectorRoadMesh(track)
         }
+        if (expresswayRoadMesh == null) {
+            expresswayRoadMesh = cpuExpresswayData?.let { RoadMesh(it) } ?: MeshBuilder.buildExpresswayRoadMesh(track)
+        }
         if (waterMesh == null) {
             waterMesh = cpuWaterData?.let { WaterMesh(it) } ?: MeshBuilder.buildWaterMesh(track)
         }
-        if (bombMesh == null) bombMesh = MeshBuilder.buildBombMesh()
         if (checkpointGateMesh == null) checkpointGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = false)
         if (finishGateMesh == null) finishGateMesh = MeshBuilder.buildCheckpointGateMesh(isFinish = true)
         if (propsMesh == null || builtEnvForProps != env) {
@@ -609,10 +615,11 @@ class GameGLRenderer(
             )
         }
 
-        // 3. Road Networks (Main Open World Circuit + Express Shortcut + Cross-Highway Connector)
+        // 3. Road Networks (Main Open World Circuit + Express Shortcut + Cross-Highway Connector + Northern Expressway)
         roadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
         shortcutRoadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
         connectorRoadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
+        expresswayRoadMesh?.let { drawRoadMesh(it, camPos, env, playerPose) }
 
         // 4. Reflective Ocean, Bay, River Water & Cascading 3D Waterfalls
         waterMesh?.let { drawWaterMesh(it, camPos, env) }
@@ -622,29 +629,7 @@ class GameGLRenderer(
             drawCheckpointGate(gate, camPos, env, playerPose.paint)
         }
 
-        // 6. Spinning 3D Hazard Bombs
-        val bob = sin(animClockSec * 4.2f) * 0.14f
-        val spinDeg = (animClockSec * 75f) % 360f
-        bombMesh?.let { bMesh ->
-            for (bomb in physics.bombs) {
-                if (bomb.respawnTimer > 0f) continue
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, bomb.spawn.x, bomb.spawn.y + 0.64f + bob, bomb.spawn.z)
-                Matrix.rotateM(modelMatrix, 0, spinDeg, 0f, 1f, 0f)
-                drawSurfaceMesh(
-                    mesh = bMesh,
-                    modelMat = modelMatrix,
-                    camPos = camPos,
-                    env = env,
-                    paint = playerPose.paint,
-                    headlightIntensity = effHeadlightIntensity,
-                    brakeGlow = 1.0f,
-                    isShowroomFloor = false,
-                )
-            }
-        }
-
-        // 7. AI Traffic Vehicles (Sedans, Buses & Trucks)
+        // 6. AI Traffic Vehicles (Sedans, Buses & Trucks)
         val shadows = ArrayList<Triple<Vec3, Float, Float>>(1 + physics.aiRacers.size + physics.trafficVehicles.size)
         for (tv in physics.getTrafficPoses()) {
             drawTrafficVehicle(tv, camPos, env)
